@@ -1,0 +1,13 @@
+{
+  "name": "site-app-platform",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@10.13.1",
+  "scripts": {
+    "build": "pnpm -r build",
+    "dev": "pnpm --filter @site-platform/contracts build && pnpm --parallel --filter @site-platform/api --filter @site-platform/console dev",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "db:migrate": "pnpm --filter @site-platform/api db:migrate"
+  }
+}
