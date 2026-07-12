@@ -1,0 +1,56 @@
+# Upload-free local development contract
+
+## Purpose
+
+- Run and inspect a built Site App before creating or uploading a platform app.
+- Serve the production runtime SDK path and the same public `Platform.connect()` records/resources API from one local origin.
+- Keep local test data outside the upload artifact and outside every remote app namespace.
+
+## Start
+
+Run from the application project directory after building and validating `dist`:
+
+```bash
+python3 /path/to/site-app-manager/scripts/dev_server.py \
+  --artifact dist \
+  --manifest manifest.json \
+  --seed-csv initial.csv
+```
+
+Map read-only runtime resources explicitly when needed:
+
+```bash
+python3 /path/to/site-app-manager/scripts/dev_server.py \
+  --artifact dist \
+  --manifest manifest.json \
+  --resource content/catalog.json=content/catalog.json \
+  --resource docs/help.md=docs/help.md
+```
+
+Open the returned `/sites/{slug}/` URL. No app creation, version upload, PostgreSQL, or MinIO is required.
+
+## Local data
+
+- Record CRUD persists to `.site-app/{slug}.json` beside the artifact directory by default.
+- `--seed-csv` is applied only when that local data file does not exist.
+- Use `--reset` to discard local record mutations and re-import the current seed CSV.
+- Use `--data-file PATH` when the default location is unsuitable.
+- Resource mappings are read from their local files on every request, so editing a mapped JSON or Markdown file and refreshing shows the new content.
+- Keep `.site-app/` out of source control and never place it inside `dist`.
+
+Local data is never included by `platform_api.py upload`. Remote seed import and resource creation remain explicit management operations.
+
+## Parity boundary
+
+- The local server provides the immutable SDK `1.0.0`, deployment context, record list/get/create/update/delete, read-only resource get, same-origin serving, and platform-like response shapes.
+- It validates the common POC record-schema subset used by the examples: required fields, additional properties, primitive types, enum, string length, numeric range, and ISO date.
+- Authentication, authorization, quotas, rate limits, connectors, resource writes, schema migration, publish, and rollback remain remote-platform concerns.
+- Treat the remote draft smoke test as the final contract check before publication.
+
+## Promotion
+
+1. Build and validate the artifact.
+2. Run the upload-free local server and exercise every enabled data operation.
+3. Stop the local server without copying `.site-app` data.
+4. Create the remote app, explicitly import approved seed data/resources, and upload the artifact.
+5. Smoke-test the returned remote draft before explicit publication.

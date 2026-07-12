@@ -1,0 +1,159 @@
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+SKILL_ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = SKILL_ROOT / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+
+from dev_server import create_server  # noqa: E402
+
+
+class LocalDevServerTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        self.artifact = self.root / "dist"
+        self.artifact.mkdir()
+        (self.artifact / "index.html").write_text(
+            '<script src="/__platform/sdk/1.0.0/platform-runtime.js" defer></script>'
+            '<script src="app.js" defer></script><main>Local app</main>',
+            encoding="utf-8",
+        )
+        (self.artifact / "app.js").write_text("Platform.connect();", encoding="utf-8")
+        self.manifest = self.root / "manifest.json"
+        self.manifest.write_text(
+            json.dumps(
+                {
+                    "contractVersion": "1",
+                    "name": "Local Inventory",
+                    "slug": "local-inventory",
+                    "entrypoint": "index.html",
+                    "files": ["index.html", "app.js"],
+                    "capabilities": {
+                        "records": {"enabled": True},
+                        "resources": {"enabled": True},
+                    },
+                    "runtime": {"sdkVersion": "1.0.0"},
+                    "recordSchema": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "required": ["name", "quantity", "active"],
+                        "properties": {
+                            "name": {"type": "string", "minLength": 1},
+                            "quantity": {"type": "integer", "minimum": 0},
+                            "active": {"type": "boolean"},
+                        },
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        self.seed = self.root / "seed.csv"
+        self.seed.write_text("name,quantity,active\nKeyboard,2,true\n", encoding="utf-8")
+        self.resource = self.root / "catalog.json"
+        self.resource.write_text('{"title":"Local catalog"}\n', encoding="utf-8")
+        self.data_file = self.root / "local-records.json"
+        self.server = None
+        self.thread = None
+
+    def tearDown(self) -> None:
+        self._stop()
+        self.temporary.cleanup()
+
+    def _start(self, *, reset: bool = False) -> None:
+        self.server = create_server(
+            self.artifact,
+            self.manifest,
+            "127.0.0.1",
+            0,
+            self.data_file,
+            self.seed,
+            [f"content/catalog.json={self.resource}"],
+            reset,
+        )
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.base_url = f"http://127.0.0.1:{self.server.server_port}"
+
+    def _stop(self) -> None:
+        if self.server is not None:
+            self.server.shutdown()
+            self.server.server_close()
+            self.thread.join()
+            self.server = None
+            self.thread = None
+
+    def _request(self, method: str, path: str, payload: object | None = None):
+        body = None if payload is None else json.dumps(payload).encode("utf-8")
+        request = Request(
+            self.base_url + path,
+            data=body,
+            method=method,
+            headers={"Content-Type": "application/json"} if body is not None else {},
+        )
+        return urlopen(request)
+
+    def test_serves_platform_context_sdk_static_files_and_resources(self) -> None:
+        self._start()
+        with self._request("GET", "/sites/local-inventory/__platform/context") as response:
+            context = json.load(response)
+        self.assertEqual("local", context["environment"])
+        self.assertTrue(context["capabilities"]["records"]["enabled"])
+
+        with self._request("GET", "/__platform/sdk/1.0.0/platform-runtime.js") as response:
+            self.assertIn("global.Platform", response.read().decode("utf-8"))
+        with self._request("GET", "/sites/local-inventory/") as response:
+            self.assertIn("Local app", response.read().decode("utf-8"))
+            self.assertIn("default-src 'self'", response.headers["Content-Security-Policy"])
+        with self._request("GET", f"/v1/runtime/apps/{context['appId']}/resources/content/catalog.json") as response:
+            self.assertEqual({"title": "Local catalog"}, json.load(response))
+            self.assertTrue(response.headers["ETag"].startswith('"'))
+
+    def test_persists_record_crud_without_upload(self) -> None:
+        self._start()
+        with self._request("GET", "/sites/local-inventory/__platform/context") as response:
+            app_id = json.load(response)["appId"]
+        records_path = f"/v1/runtime/apps/{app_id}/records"
+        with self._request("GET", records_path) as response:
+            self.assertEqual(1, json.load(response)["total"])
+        with self._request("POST", records_path, {"name": "Mouse", "quantity": 5, "active": True}) as response:
+            created = json.load(response)
+        with self._request("PATCH", f"{records_path}/{created['id']}", {"quantity": 8}) as response:
+            self.assertEqual(8, json.load(response)["data"]["quantity"])
+
+        self._stop()
+        self._start()
+        with self._request("GET", records_path) as response:
+            persisted = json.load(response)
+        self.assertEqual(2, persisted["total"])
+        self.assertTrue(any(row["data"]["quantity"] == 8 for row in persisted["items"]))
+
+        with self.assertRaises(HTTPError) as caught:
+            self._request("POST", records_path, {"name": "Broken", "quantity": -1, "active": True})
+        self.assertEqual(422, caught.exception.code)
+
+    def test_rejects_manifest_without_the_runtime_sdk_contract(self) -> None:
+        manifest = json.loads(self.manifest.read_text(encoding="utf-8"))
+        manifest.pop("runtime")
+        self.manifest.write_text(json.dumps(manifest), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "runtime SDK 1.0.0"):
+            create_server(self.artifact, self.manifest, "127.0.0.1", 0)
+
+    def test_bundled_sdk_matches_the_platform_runtime(self) -> None:
+        repository_root = SKILL_ROOT.parents[2]
+        platform_source = (repository_root / "apps/api/src/platform-runtime.ts").read_text(encoding="utf-8")
+        expected = platform_source.split("String.raw`", 1)[1].rsplit("`;", 1)[0]
+        bundled = (SCRIPTS / "platform-runtime.js").read_text(encoding="utf-8")
+        self.assertEqual(expected, bundled)
+
+
+if __name__ == "__main__":
+    unittest.main()
