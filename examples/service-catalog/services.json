@@ -1,0 +1,138 @@
+[
+  {
+    "id": "identity-gateway",
+    "name": "Identity Gateway",
+    "description": "사내 서비스의 OIDC 인증과 서비스 토큰 검증을 담당하는 공통 진입점.",
+    "team": "Platform",
+    "status": "operational",
+    "tier": "Tier 0",
+    "owner": "Platform Identity",
+    "updatedAt": "2026-07-11T08:30:00+09:00",
+    "protocols": ["HTTPS", "OIDC"],
+    "regions": ["ap-northeast-2"],
+    "links": {
+      "runbook": "https://intranet.example/runbooks/identity-gateway",
+      "dashboard": "https://intranet.example/dashboards/identity-gateway",
+      "docs": "https://intranet.example/docs/identity-gateway"
+    }
+  },
+  {
+    "id": "event-relay",
+    "name": "Event Relay",
+    "description": "도메인 이벤트를 수집하고 승인된 소비자에게 전달하는 메시지 중계 계층.",
+    "team": "Platform",
+    "status": "degraded",
+    "tier": "Tier 1",
+    "owner": "Runtime Systems",
+    "updatedAt": "2026-07-11T09:12:00+09:00",
+    "protocols": ["Kafka", "HTTP"],
+    "regions": ["ap-northeast-2", "ap-northeast-1"],
+    "links": {
+      "runbook": "https://intranet.example/runbooks/event-relay",
+      "dashboard": "https://intranet.example/dashboards/event-relay",
+      "docs": "https://intranet.example/docs/event-relay"
+    }
+  },
+  {
+    "id": "feature-registry",
+    "name": "Feature Registry",
+    "description": "온라인 추론과 배치 학습이 공유하는 피처 정의 및 최신성 메타데이터 저장소.",
+    "team": "Data",
+    "status": "operational",
+    "tier": "Tier 1",
+    "owner": "ML Foundations",
+    "updatedAt": "2026-07-10T18:45:00+09:00",
+    "protocols": ["gRPC", "HTTPS"],
+    "regions": ["ap-northeast-2"],
+    "links": {
+      "runbook": "https://intranet.example/runbooks/feature-registry",
+      "dashboard": "https://intranet.example/dashboards/feature-registry",
+      "docs": "https://intranet.example/docs/feature-registry"
+    }
+  },
+  {
+    "id": "warehouse-loader",
+    "name": "Warehouse Loader",
+    "description": "운영 데이터 변경분을 분석 웨어하우스로 적재하는 증분 파이프라인.",
+    "team": "Data",
+    "status": "maintenance",
+    "tier": "Tier 2",
+    "owner": "Data Operations",
+    "updatedAt": "2026-07-11T07:00:00+09:00",
+    "protocols": ["S3", "SQL"],
+    "regions": ["ap-northeast-2"],
+    "links": {
+      "runbook": "https://intranet.example/runbooks/warehouse-loader",
+      "dashboard": "https://intranet.example/dashboards/warehouse-loader",
+      "docs": "https://intranet.example/docs/warehouse-loader"
+    }
+  },
+  {
+    "id": "order-command",
+    "name": "Order Command",
+    "description": "주문 생성, 변경, 취소 명령의 정합성과 멱등성을 보장하는 핵심 API.",
+    "team": "Commerce",
+    "status": "operational",
+    "tier": "Tier 0",
+    "owner": "Order Experience",
+    "updatedAt": "2026-07-11T08:52:00+09:00",
+    "protocols": ["HTTPS", "gRPC"],
+    "regions": ["ap-northeast-2", "ap-northeast-1"],
+    "links": {
+      "runbook": "https://intranet.example/runbooks/order-command",
+      "dashboard": "https://intranet.example/dashboards/order-command",
+      "docs": "https://intranet.example/docs/order-command"
+    }
+  },
+  {
+    "id": "settlement-ledger",
+    "name": "Settlement Ledger",
+    "description": "판매자 정산 이벤트와 금액 변경 이력을 불변 원장으로 관리하는 서비스.",
+    "team": "Commerce",
+    "status": "operational",
+    "tier": "Tier 0",
+    "owner": "Financial Systems",
+    "updatedAt": "2026-07-10T23:18:00+09:00",
+    "protocols": ["HTTPS", "PostgreSQL"],
+    "regions": ["ap-northeast-2"],
+    "links": {
+      "runbook": "https://intranet.example/runbooks/settlement-ledger",
+      "dashboard": "https://intranet.example/dashboards/settlement-ledger",
+      "docs": "https://intranet.example/docs/settlement-ledger"
+    }
+  },
+  {
+    "id": "secret-broker",
+    "name": "Secret Broker",
+    "description": "워크로드 신원을 검증하고 단기 자격 증명을 발급하는 보안 브로커.",
+    "team": "Security",
+    "status": "operational",
+    "tier": "Tier 0",
+    "owner": "Cloud Security",
+    "updatedAt": "2026-07-11T06:41:00+09:00",
+    "protocols": ["HTTPS", "mTLS"],
+    "regions": ["ap-northeast-2"],
+    "links": {
+      "runbook": "https://intranet.example/runbooks/secret-broker",
+      "dashboard": "https://intranet.example/dashboards/secret-broker",
+      "docs": "https://intranet.example/docs/secret-broker"
+    }
+  },
+  {
+    "id": "policy-engine",
+    "name": "Policy Engine",
+    "description": "배포 및 데이터 접근 요청을 중앙 정책으로 평가하고 결정 근거를 기록하는 엔진.",
+    "team": "Security",
+    "status": "degraded",
+    "tier": "Tier 1",
+    "owner": "Trust Engineering",
+    "updatedAt": "2026-07-11T09:27:00+09:00",
+    "protocols": ["gRPC", "OPA"],
+    "regions": ["ap-northeast-2"],
+    "links": {
+      "runbook": "https://intranet.example/runbooks/policy-engine",
+      "dashboard": "https://intranet.example/dashboards/policy-engine",
+      "docs": "https://intranet.example/docs/policy-engine"
+    }
+  }
+]

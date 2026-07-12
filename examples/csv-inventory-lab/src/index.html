@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CSV Inventory Lab</title>
+    <link rel="stylesheet" href="./assets/styles.css" />
+    <script src="/__platform/sdk/1.0.0/platform-runtime.js" defer></script>
+    <script src="./assets/app.js" defer></script>
+  </head>
+  <body>
+    <div class="grain" aria-hidden="true"></div>
+    <main class="shell">
+      <header class="masthead">
+        <div>
+          <p class="eyebrow">PLATFORM RECORDS / CSV SEED</p>
+          <h1>CSV Inventory<br /><em>Lab</em></h1>
+        </div>
+        <div class="masthead-note">
+          <span class="status-dot"></span>
+          <strong>LIVE DATA</strong>
+          <p>CSV로 시작하고<br />웹에서 계속 관리</p>
+        </div>
+      </header>
+
+      <section class="metrics" aria-label="재고 요약">
+        <article><span>전체 레코드</span><strong id="total-count">—</strong></article>
+        <article><span>현재 페이지</span><strong id="page-count">—</strong></article>
+        <article><span>표시 재고 합계</span><strong id="quantity-count">—</strong></article>
+      </section>
+
+      <section class="workspace">
+        <div class="toolbar">
+          <label class="search-field">
+            <span>SEARCH</span>
+            <input id="search" type="search" placeholder="품목명, SKU, 카테고리" />
+          </label>
+          <label>
+            <span>SORT</span>
+            <select id="sort">
+              <option value="">최근 등록순</option>
+              <option value="itemName">품목명</option>
+              <option value="category">카테고리</option>
+              <option value="receivedOn">입고일</option>
+            </select>
+          </label>
+          <label>
+            <span>ORDER</span>
+            <select id="direction">
+              <option value="asc">오름차순</option>
+              <option value="desc">내림차순</option>
+            </select>
+          </label>
+          <button id="add-button" class="primary-button" type="button">+ 새 품목</button>
+        </div>
+
+        <div class="table-frame">
+          <table>
+            <thead>
+              <tr><th>SKU</th><th>품목</th><th>카테고리</th><th>수량</th><th>상태</th><th>입고일</th><th></th></tr>
+            </thead>
+            <tbody id="records"></tbody>
+          </table>
+          <div id="empty" class="empty" hidden>조건에 맞는 재고가 없음</div>
+        </div>
+
+        <footer class="pager">
+          <button id="previous" type="button">← 이전</button>
+          <span id="page-label">1 / 1</span>
+          <button id="next" type="button">다음 →</button>
+        </footer>
+      </section>
+    </main>
+
+    <dialog id="record-dialog">
+      <form id="record-form">
+        <div class="dialog-heading">
+          <div><p class="eyebrow">RECORD EDITOR</p><h2 id="dialog-title">새 품목</h2></div>
+          <button id="close-dialog" class="close-button" type="button" aria-label="닫기">×</button>
+        </div>
+        <input name="id" type="hidden" />
+        <div class="form-grid">
+          <label><span>SKU</span><input name="sku" required maxlength="30" /></label>
+          <label><span>품목명</span><input name="itemName" required maxlength="80" /></label>
+          <label><span>카테고리</span><input name="category" required maxlength="40" /></label>
+          <label><span>수량</span><input name="quantity" type="number" min="0" step="1" required /></label>
+          <label><span>입고일</span><input name="receivedOn" type="date" required /></label>
+          <label class="check-field"><input name="active" type="checkbox" checked /><span>판매 활성</span></label>
+          <label class="full-field"><span>메모</span><textarea name="note" rows="3" maxlength="160" placeholder="비워두면 null로 저장"></textarea></label>
+        </div>
+        <div class="dialog-actions">
+          <button id="cancel-button" type="button">취소</button>
+          <button class="primary-button" type="submit">저장</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

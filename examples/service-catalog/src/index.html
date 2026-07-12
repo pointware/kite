@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0c4cff" />
+    <meta name="description" content="사내 서비스 상태와 운영 링크를 탐색하는 JSON 리소스 기반 카탈로그" />
+    <title>Internal Service Index</title>
+    <link rel="stylesheet" href="./assets/styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#catalog">서비스 목록으로 이동</a>
+    <header class="masthead">
+      <div class="issue-mark" aria-hidden="true">IDX<br />/01</div>
+      <div class="title-block">
+        <p>PLATFORM REFERENCE · LIVE RESOURCE EDITION</p>
+        <h1>Internal<br />Service Index</h1>
+      </div>
+      <div class="edition">
+        <span>LAST RESOURCE SYNC</span>
+        <strong id="sync-time">—</strong>
+        <button id="refresh-button" type="button">데이터 새로고침 <span aria-hidden="true">↻</span></button>
+      </div>
+    </header>
+
+    <section class="intro" aria-labelledby="intro-title">
+      <p class="section-number">00</p>
+      <div>
+        <h2 id="intro-title">운영 서비스의 현재 상태,<br />책임 팀, 바로 가기를 한 면에.</h2>
+        <p>앱 재배포 없이 <code>services.json</code> 리비전만 갱신되는 런타임 카탈로그.</p>
+      </div>
+      <aside>
+        <span class="live-dot" aria-hidden="true"></span>
+        <strong>RESOURCE LIVE</strong>
+        <small>Cache: no-store</small>
+      </aside>
+    </section>
+
+    <form class="filter-rail" id="filters" role="search">
+      <label class="search-field">
+        <span>SEARCH / 서비스 검색</span>
+        <input id="search-input" type="search" placeholder="이름, 설명, 프로토콜" autocomplete="off" />
+      </label>
+      <label>
+        <span>TEAM / 담당 팀</span>
+        <select id="team-filter">
+          <option value="">전체 팀</option>
+        </select>
+      </label>
+      <label>
+        <span>STATUS / 운영 상태</span>
+        <select id="status-filter">
+          <option value="">전체 상태</option>
+          <option value="operational">정상</option>
+          <option value="degraded">저하</option>
+          <option value="maintenance">점검</option>
+        </select>
+      </label>
+      <div class="result-counter" aria-live="polite">
+        <span>MATCHED</span>
+        <strong id="result-count">—</strong>
+      </div>
+    </form>
+
+    <main id="catalog" tabindex="-1">
+      <div id="loading-state" class="state-panel" role="status">
+        <span class="loader" aria-hidden="true"></span>
+        <h2>서비스 인덱스 동기화 중</h2>
+        <p>현재 JSON 리소스 리비전을 읽는 중.</p>
+      </div>
+      <div id="error-state" class="state-panel is-error" hidden role="alert">
+        <span aria-hidden="true">!</span>
+        <h2>서비스 리소스 연결 실패</h2>
+        <p id="error-message">데이터를 불러오지 못함.</p>
+        <button id="retry-button" type="button">다시 시도</button>
+      </div>
+      <div id="empty-state" class="state-panel" hidden>
+        <span aria-hidden="true">∅</span>
+        <h2>조건에 맞는 서비스 없음</h2>
+        <p>검색어나 필터를 변경해 재확인.</p>
+      </div>
+      <section id="service-grid" class="service-grid" aria-label="서비스 목록"></section>
+    </main>
+
+    <dialog id="service-dialog" aria-labelledby="detail-title">
+      <div class="dialog-shell">
+        <header>
+          <p id="detail-kicker">SERVICE RECORD</p>
+          <button id="dialog-close" type="button" aria-label="서비스 상세 닫기">×</button>
+        </header>
+        <div class="detail-status" id="detail-status"></div>
+        <h2 id="detail-title"></h2>
+        <p class="detail-description" id="detail-description"></p>
+        <dl id="detail-facts"></dl>
+        <div class="operation-links" id="detail-links" aria-label="운영 링크"></div>
+      </div>
+    </dialog>
+
+    <footer>
+      <p>INTERNAL SYSTEMS / SERVICE CATALOG</p>
+      <p>JSON RESOURCE: <code>services.json</code></p>
+      <p id="footer-year"></p>
+    </footer>
+    <script src="/__platform/sdk/1.0.0/platform-runtime.js"></script>
+    <script type="module" src="./assets/app.js"></script>
+  </body>
+</html>

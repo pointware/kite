@@ -1,0 +1,20 @@
+{
+  "contractVersion": "1",
+  "name": "Incident Field Handbook",
+  "slug": "incident-field-handbook",
+  "entrypoint": "index.html",
+  "files": [
+    "index.html",
+    "styles.css",
+    "app.js"
+  ],
+  "capabilities": {
+    "records": {
+      "enabled": false
+    },
+    "resources": {
+      "enabled": true
+    }
+  },
+  "runtime": { "sdkVersion": "1.0.0" }
+}

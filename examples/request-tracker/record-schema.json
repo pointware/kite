@@ -1,0 +1,15 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["title", "requester", "department", "status", "assignee", "priority", "requestedDate", "notes"],
+  "properties": {
+    "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+    "requester": { "type": "string", "minLength": 1, "maxLength": 60 },
+    "department": { "type": "string", "minLength": 1, "maxLength": 60 },
+    "status": { "type": "string", "enum": ["new", "reviewing", "approved", "rejected"] },
+    "assignee": { "type": "string", "minLength": 1, "maxLength": 60 },
+    "priority": { "type": "string", "enum": ["low", "normal", "high"] },
+    "requestedDate": { "type": "string", "format": "date" },
+    "notes": { "type": "string", "maxLength": 1000 }
+  }
+}

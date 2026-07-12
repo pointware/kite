@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="A searchable, Markdown-driven incident response field handbook.">
+    <title>Incident Field Handbook</title>
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <a class="skip-link" href="#runbook">Skip to runbook</a>
+    <div class="page-shell">
+      <aside class="manual-rail" aria-label="Handbook contents">
+        <header class="rail-header">
+          <div class="unit-mark" aria-hidden="true">IR</div>
+          <div>
+            <p class="eyebrow">Operations desk / controlled copy</p>
+            <h1>Incident<br>Field Handbook</h1>
+          </div>
+        </header>
+
+        <div class="edition-block">
+          <span>Edition 01</span>
+          <span id="resourceMode">local resources</span>
+        </div>
+
+        <nav id="contents" class="contents" aria-label="Severity runbooks"></nav>
+
+        <div class="rail-note">
+          <span class="rail-note-index">NOTE 01</span>
+          <p>Declare early. Preserve evidence. Prefer reversible stabilization.</p>
+        </div>
+      </aside>
+
+      <main class="manual-main">
+        <header class="operations-bar">
+          <form id="searchForm" class="search" role="search">
+            <label for="searchInput">Search all runbooks</label>
+            <div class="search-line">
+              <span aria-hidden="true">⌕</span>
+              <input id="searchInput" name="query" type="search" autocomplete="off" placeholder="service, rollback, evidence…">
+              <kbd>/</kbd>
+            </div>
+          </form>
+          <div class="sync-panel">
+            <span id="syncDot" class="sync-dot" aria-hidden="true"></span>
+            <span id="syncStatus" role="status" aria-live="polite">Loading field notes</span>
+            <button id="refreshButton" class="text-button" type="button">Refresh</button>
+          </div>
+        </header>
+
+        <section class="briefing-strip" aria-label="Incident doctrine">
+          <p><span>01</span> Stabilize people and customer impact</p>
+          <p><span>02</span> Assign one incident command channel</p>
+          <p><span>03</span> Log decisions with timestamps</p>
+        </section>
+
+        <section class="filter-row" aria-label="Filter by severity">
+          <span class="filter-label">Plate / severity</span>
+          <div id="severityFilters" class="severity-filters"></div>
+          <span id="matchCount" class="match-count"></span>
+        </section>
+
+        <article id="runbook" class="runbook" tabindex="-1" aria-live="polite">
+          <div class="loading-sheet">
+            <p>Opening controlled copy…</p>
+          </div>
+        </article>
+
+        <footer class="manual-footer">
+          <p>Source: versioned Markdown resource</p>
+          <p>Updates appear after ETag-safe PUT + refresh; no application redeploy required</p>
+        </footer>
+      </main>
+    </div>
+
+    <template id="errorTemplate">
+      <section class="error-sheet">
+        <p class="eyebrow">Resource connection required</p>
+        <h2>Handbook notes unavailable</h2>
+        <p class="error-message"></p>
+        <p>Verify the platform runtime context and resource capability for this deployment.</p>
+      </section>
+    </template>
+
+    <script src="/__platform/sdk/1.0.0/platform-runtime.js" defer></script>
+    <script src="app.js" defer></script>
+  </body>
+</html>

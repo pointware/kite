@@ -1,0 +1,14 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["sku", "itemName", "category", "quantity", "active", "receivedOn", "note"],
+  "properties": {
+    "sku": { "type": "string", "minLength": 1, "maxLength": 30 },
+    "itemName": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "category": { "type": "string", "minLength": 1, "maxLength": 40 },
+    "quantity": { "type": "integer", "minimum": 0 },
+    "active": { "type": "boolean" },
+    "receivedOn": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+    "note": { "type": ["string", "null"], "maxLength": 160 }
+  }
+}
