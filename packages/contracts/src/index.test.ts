@@ -15,6 +15,19 @@ const manifest = {
 };
 
 describe("uploadVersionSchema", () => {
+  it("defaults the user file capability to disabled", () => {
+    const parsed = uploadVersionSchema.parse({
+      manifest,
+      files: [{ path: "index.html", contentBase64: "", contentType: "text/html" }]
+    });
+
+    expect(parsed.manifest.capabilities.files).toEqual({
+      enabled: false,
+      maxFileBytes: 5 * 1024 * 1024,
+      allowedContentTypes: ["image/png", "image/jpeg", "application/pdf", "text/plain"]
+    });
+  });
+
   it("rejects duplicate declared or uploaded paths", () => {
     expect(() => uploadVersionSchema.parse({
       manifest: { ...manifest, files: ["index.html", "index.html"] },
@@ -41,6 +54,21 @@ describe("uploadVersionSchema", () => {
     const { runtime: _runtime, ...withoutRuntime } = manifest;
     expect(() => uploadVersionSchema.parse({
       manifest: withoutRuntime,
+      files: [{ path: "index.html", contentBase64: "", contentType: "text/html" }]
+    })).toThrow(/runtime SDK is required/);
+  });
+
+  it("requires the pinned runtime SDK when user files are enabled", () => {
+    expect(() => uploadVersionSchema.parse({
+      manifest: {
+        ...manifest,
+        capabilities: {
+          records: { enabled: false },
+          resources: { enabled: false },
+          files: { enabled: true }
+        },
+        runtime: undefined
+      },
       files: [{ path: "index.html", contentBase64: "", contentType: "text/html" }]
     })).toThrow(/runtime SDK is required/);
   });

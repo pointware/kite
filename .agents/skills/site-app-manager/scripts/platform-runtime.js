@@ -75,7 +75,9 @@
       var contentType = response.headers.get("content-type") || "";
       var data = null;
       if (response.status !== 204) {
-        data = contentType.includes("application/json")
+        data = options.responseType === "blob"
+          ? await response.blob()
+          : contentType.includes("application/json")
           ? await response.json().catch(function () { return {}; })
           : await response.text();
       }
@@ -148,6 +150,19 @@
           return {
             value: result.data,
             etag: result.response.headers.get("etag"),
+            contentType: result.response.headers.get("content-type")
+          };
+        }
+      }),
+      files: Object.freeze({
+        list: async function () { return (await send(base + "/files", requestOptions)).data; },
+        upload: async function (file) { return (await send(base + "/files", Object.assign({}, requestOptions, { method: "POST", body: file }))).data; },
+        get: async function (id) {
+          var result = await send(base + "/files/" + encodeURIComponent(id), Object.assign({}, requestOptions, { accept: "*/*", responseType: "blob" }));
+          var encodedName = result.response.headers.get("x-file-name") || "";
+          return {
+            value: result.data,
+            name: encodedName ? decodeURIComponent(encodedName) : null,
             contentType: result.response.headers.get("content-type")
           };
         }

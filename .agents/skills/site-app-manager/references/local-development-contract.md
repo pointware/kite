@@ -3,7 +3,7 @@
 ## Purpose
 
 - Run and inspect a built Site App before creating or uploading a platform app.
-- Serve the production runtime SDK path and the same public `Platform.connect()` records/resources API from one local origin.
+- Serve the production runtime SDK path and the same public `Platform.connect()` records/resources/files API from one local origin.
 - Keep local test data outside the upload artifact and outside every remote app namespace.
 
 ## Start
@@ -32,6 +32,7 @@ Open the returned `/sites/{slug}/` URL. No app creation, version upload, Postgre
 ## Local data
 
 - Record CRUD persists to `.site-app/{slug}.json` beside the artifact directory by default.
+- User-file metadata and base64 content persist in the same local state file and never enter the artifact.
 - `--seed-csv` is applied only when that local data file does not exist.
 - Use `--reset` to discard local record mutations and re-import the current seed CSV.
 - Use `--data-file PATH` when the default location is unsuitable.
@@ -42,7 +43,7 @@ Local data is never included by `platform_api.py upload`. Remote seed import and
 
 ## Parity boundary
 
-- The local server provides the immutable SDK `1.0.0`, deployment context, record list/get/create/update/delete, read-only resource get, same-origin serving, and platform-like response shapes.
+- The local server provides the immutable SDK `1.0.0`, deployment context, record list/get/create/update/delete, read-only resource get, file list/upload/get, same-origin serving, and platform-like response shapes.
 - It validates the common POC record-schema subset used by the examples: required fields, additional properties, primitive types, enum, string length, numeric range, and ISO date.
 - Authentication, authorization, quotas, rate limits, connectors, resource writes, schema migration, publish, and rollback remain remote-platform concerns.
 - Treat the remote draft smoke test as the final contract check before publication.

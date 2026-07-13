@@ -36,7 +36,8 @@ export function AppRegistry({ apps, selectedId, loading, error, onSelect, onRefr
                   <span className="capability-row">
                     {app.capabilities.records.enabled && <CapabilityBadge label="RECORDS" />}
                     {app.capabilities.resources.enabled && <CapabilityBadge label="RESOURCES" />}
-                    {!app.capabilities.records.enabled && !app.capabilities.resources.enabled && <CapabilityBadge label="STATIC" />}
+                    {app.capabilities.files?.enabled && <CapabilityBadge label="FILES" />}
+                    {!app.capabilities.records.enabled && !app.capabilities.resources.enabled && !app.capabilities.files?.enabled && <CapabilityBadge label="STATIC" />}
                   </span>
                 </span>
                 <span className={`deployment-dot ${app.currentVersionId ? "is-live" : ""}`} title={app.currentVersionId ? "운영 중" : "미배포"} />

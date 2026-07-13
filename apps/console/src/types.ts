@@ -1,6 +1,7 @@
 export type CapabilitySet = {
   records: { enabled: boolean };
   resources: { enabled: boolean };
+  files?: { enabled: boolean; maxFileBytes?: number; allowedContentTypes?: string[] };
 };
 
 export type SiteApp = {

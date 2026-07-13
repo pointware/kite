@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import sys
 import tempfile
@@ -40,6 +41,11 @@ class LocalDevServerTest(unittest.TestCase):
                     "capabilities": {
                         "records": {"enabled": True},
                         "resources": {"enabled": True},
+                        "files": {
+                            "enabled": True,
+                            "maxFileBytes": 1024,
+                            "allowedContentTypes": ["text/plain"],
+                        },
                     },
                     "runtime": {"sdkVersion": "1.0.0"},
                     "recordSchema": {
@@ -139,6 +145,27 @@ class LocalDevServerTest(unittest.TestCase):
         with self.assertRaises(HTTPError) as caught:
             self._request("POST", records_path, {"name": "Broken", "quantity": -1, "active": True})
         self.assertEqual(422, caught.exception.code)
+
+    def test_persists_user_files_without_upload(self) -> None:
+        self._start()
+        with self._request("GET", "/sites/local-inventory/__platform/context") as response:
+            app_id = json.load(response)["appId"]
+        files_path = f"/v1/runtime/apps/{app_id}/files"
+        with self._request(
+            "POST",
+            files_path,
+            {"name": "note.txt", "contentType": "text/plain", "contentBase64": base64.b64encode(b"hello").decode("ascii")},
+        ) as response:
+            created = json.load(response)
+
+        self._stop()
+        self._start()
+        with self._request("GET", files_path) as response:
+            files = json.load(response)
+        self.assertEqual([created["id"]], [file["id"] for file in files])
+        with self._request("GET", f"{files_path}/{created['id']}") as response:
+            self.assertEqual(b"hello", response.read())
+            self.assertEqual("note.txt", response.headers["X-File-Name"])
 
     def test_rejects_manifest_without_the_runtime_sdk_contract(self) -> None:
         manifest = json.loads(self.manifest.read_text(encoding="utf-8"))

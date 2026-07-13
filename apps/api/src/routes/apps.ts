@@ -37,7 +37,7 @@ export function registerAppRoutes(
     if (declared.size !== uploaded.size || [...declared].some((path) => !uploaded.has(path)) || !declared.has(body.manifest.entrypoint)) {
       throw new ApiProblem(422, "ARTIFACT_MISMATCH", "manifest 파일 목록·entrypoint와 업로드 파일이 일치해야 함");
     }
-    if (body.manifest.capabilities.records.enabled || body.manifest.capabilities.resources.enabled) {
+    if (body.manifest.capabilities.records.enabled || body.manifest.capabilities.resources.enabled || body.manifest.capabilities.files.enabled) {
       const entrypoint = body.files.find((file) => file.path === body.manifest.entrypoint);
       const html = entrypoint ? Buffer.from(entrypoint.contentBase64, "base64").toString("utf8") : "";
       if (body.manifest.runtime?.sdkVersion !== PLATFORM_RUNTIME_VERSION || !html.includes(PLATFORM_RUNTIME_PATH)) {

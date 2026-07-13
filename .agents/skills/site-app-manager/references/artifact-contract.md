@@ -10,7 +10,7 @@
 ## Runtime constraints
 
 - Resolve assets and navigation relative to the deployed origin.
-- When records or resources are enabled, embed `/__platform/sdk/1.0.0/platform-runtime.js` and call platform capabilities through `Platform.connect()`.
+- When records, resources, or files are enabled, embed `/__platform/sdk/1.0.0/platform-runtime.js` and call platform capabilities through `Platform.connect()`.
 - Do not call management APIs or construct raw runtime API URLs in application code.
 - Avoid external scripts, styles, fonts, frames, and network dependencies so the bundle operates under the platform CSP.
 - Keep mutable business content in the resource API. Bundled `.json` and `.md` files are immutable with the app version.

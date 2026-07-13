@@ -3,7 +3,7 @@
 ## Boundary
 
 - Keep app creation, version upload, publish, rollback, CSV import, resource writes, revision listing, and restore in the management API used by the agent CLI and console.
-- Use the browser runtime SDK for deployed-app context, record CRUD, and read-only JSON or Markdown resource access.
+- Use the browser runtime SDK for deployed-app context, record CRUD, read-only JSON or Markdown resource access, and app-scoped user files.
 - Do not call `/v1/apps` or construct `/v1/runtime/apps/{appId}` URLs in application code.
 - Treat the SDK as a transport adapter, not a security boundary. Enforce capabilities, schemas, authorization, quotas, and rate limits on the server.
 
@@ -11,7 +11,7 @@
 
 - Current immutable version: `1.0.0`.
 - Same-origin path: `/__platform/sdk/1.0.0/platform-runtime.js`.
-- Add `"runtime": { "sdkVersion": "1.0.0" }` to the manifest when records or resources are enabled.
+- Add `"runtime": { "sdkVersion": "1.0.0" }` to the manifest when records, resources, or files are enabled.
 - Embed the exact versioned script before application JavaScript:
 
   ```html
@@ -37,6 +37,9 @@ The SDK resolves draft and production context from the deployment URL and expose
 - `platform.records.update(recordId, patch)`
 - `platform.records.delete(recordId)`
 - `platform.resources.get(path)`: returns `{ value, etag, contentType }`.
+- `platform.files.list()`
+- `platform.files.upload({ name, contentType, contentBase64 })`
+- `platform.files.get(fileId)`: returns `{ value, name, contentType }` with a `Blob` value.
 
 Resource mutation remains an administrative operation through `platform_api.py` until a runtime authorization model is defined.
 

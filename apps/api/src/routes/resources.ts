@@ -33,7 +33,7 @@ export function registerResourceRoutes(
   });
   app.post("/v1/apps/:appId/resources/:path/revisions/:revisionId/restore", async (request) => {
     const { appId, path: rawPath, revisionId } = revisionParams.parse(request.params);
-    return repository.restoreResourceRevision(appId, assertSafePath(rawPath, [".json", ".md"]), revisionId);
+    return restoreResource(request, repository, appId, assertSafePath(rawPath, [".json", ".md"]), revisionId);
   });
 
   // Fastify params do not preserve nested paths in named segments, so wildcard aliases own that transport detail.
@@ -56,7 +56,7 @@ export function registerResourceRoutes(
     const { appId } = idParams.parse(params);
     const match = /^(.*)\/revisions\/([0-9a-f-]{36})\/restore$/i.exec(params["*"]);
     if (!match) throw new ApiProblem(404, "NOT_FOUND", "리소스 작업을 찾을 수 없음");
-    return repository.restoreResourceRevision(appId, assertSafePath(match[1], [".json", ".md"]), z.string().uuid().parse(match[2]));
+    return restoreResource(request, repository, appId, assertSafePath(match[1], [".json", ".md"]), z.string().uuid().parse(match[2]));
   });
 
   app.get("/v1/runtime/apps/:appId/resources/*", async (request, reply) => {
@@ -66,6 +66,12 @@ export function registerResourceRoutes(
     if (!target.capabilities?.resources?.enabled) throw new ApiProblem(409, "CAPABILITY_DISABLED", "리소스 기능이 비활성화됨");
     return readResource(reply, repository, storage, appId, assertSafePath(params["*"], [".json", ".md"]));
   });
+}
+
+function restoreResource(request: FastifyRequest, repository: PgRepository, appId: string, path: string, revisionId: string) {
+  const ifMatch = request.headers["if-match"];
+  if (!ifMatch) throw new ApiProblem(428, "PRECONDITION_REQUIRED", "리소스 복원에는 If-Match가 필요함");
+  return repository.restoreResourceRevision(appId, path, revisionId, String(ifMatch));
 }
 
 function parseResourceParams(params: unknown) {

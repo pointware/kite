@@ -213,6 +213,7 @@ def _execute(args: argparse.Namespace) -> Response:
         capabilities = {
             "records": {"enabled": "records" in args.capability},
             "resources": {"enabled": "resources" in args.capability},
+            "files": {"enabled": "files" in args.capability},
         }
         payload: dict[str, Any] = {"name": args.name, "slug": args.slug, "capabilities": capabilities}
         if args.record_schema:
@@ -276,7 +277,7 @@ def _execute(args: argparse.Namespace) -> Response:
     if args.command == "resource-restore":
         revision_id = quote(args.revision_id, safe="")
         path = _resource_path(args.app_id, args.path) + f"/revisions/{revision_id}/restore"
-        return client.json_request("POST", path, {})
+        return client.json_request("POST", path, {}, {"If-Match": args.etag})
     raise ValueError(f"unsupported command: {args.command}")
 
 
@@ -289,7 +290,7 @@ def _parser() -> argparse.ArgumentParser:
     create = subparsers.add_parser("create", help="create an app")
     create.add_argument("--name", required=True)
     create.add_argument("--slug", required=True)
-    create.add_argument("--capability", choices=["records", "resources"], action="append", default=[])
+    create.add_argument("--capability", choices=["records", "resources", "files"], action="append", default=[])
     create.add_argument("--record-schema", type=Path)
 
     upload = subparsers.add_parser("upload", help="upload an immutable app version")
@@ -336,6 +337,7 @@ def _parser() -> argparse.ArgumentParser:
     restore.add_argument("--app-id", required=True)
     restore.add_argument("--path", required=True)
     restore.add_argument("--revision-id", required=True)
+    restore.add_argument("--etag", required=True, help="current strong ETag for If-Match")
     return parser
 
 

@@ -173,20 +173,24 @@ export class PgRepository {
     )).rows;
   }
 
-  async restoreResourceRevision(appId: string, path: string, revisionId: string) {
+  async restoreResourceRevision(appId: string, path: string, revisionId: string, expectedEtag: string) {
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
       const target = await client.query(
         `SELECT r.id AS "resourceId", rr.object_key AS "objectKey", rr.content_type AS "contentType",
-                rr.etag, rr.size_bytes AS "sizeBytes"
+                rr.etag, rr.size_bytes AS "sizeBytes", current.etag AS "currentEtag"
          FROM resources r JOIN resource_revisions rr ON rr.resource_id = r.id
+         JOIN resource_revisions current ON current.id = r.current_revision_id
          WHERE r.app_id = $1 AND r.path = $2 AND rr.id = $3
          FOR UPDATE OF r`,
         [appId, path, revisionId]
       );
       if (!target.rowCount) throw notFound("리소스 리비전");
       const source = target.rows[0];
+      if (source.currentEtag !== expectedEtag) {
+        throw new ApiProblem(412, "PRECONDITION_FAILED", "ETag가 최신 리비전과 일치하지 않음");
+      }
       const restored = await client.query(
         `INSERT INTO resource_revisions(resource_id, object_key, content_type, etag, size_bytes)
          VALUES ($1, $2, $3, $4, $5) RETURNING id`,
@@ -204,6 +208,36 @@ export class PgRepository {
     } finally {
       client.release();
     }
+  }
+
+  async createRuntimeFile(input: {
+    id: string; appId: string; objectKey: string; name: string; contentType: string; sizeBytes: number;
+  }) {
+    return (await this.pool.query(
+      `INSERT INTO runtime_files(id, app_id, object_key, name, content_type, size_bytes)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING id, name, content_type AS "contentType", size_bytes AS "sizeBytes", created_at AS "createdAt"`,
+      [input.id, input.appId, input.objectKey, input.name, input.contentType, input.sizeBytes]
+    )).rows[0];
+  }
+
+  async listRuntimeFiles(appId: string) {
+    return (await this.pool.query(
+      `SELECT id, name, content_type AS "contentType", size_bytes AS "sizeBytes", created_at AS "createdAt"
+       FROM runtime_files WHERE app_id = $1 ORDER BY created_at DESC`,
+      [appId]
+    )).rows;
+  }
+
+  async getRuntimeFile(appId: string, id: string) {
+    const row = (await this.pool.query(
+      `SELECT id, object_key AS "objectKey", name, content_type AS "contentType",
+              size_bytes AS "sizeBytes", created_at AS "createdAt"
+       FROM runtime_files WHERE app_id = $1 AND id = $2`,
+      [appId, id]
+    )).rows[0];
+    if (!row) throw notFound("파일");
+    return row;
   }
 
   async countRecords(appId: string) {

@@ -181,7 +181,7 @@ export function App() {
     setAction({ type: "restore", id: revision.id });
     setNotice(null);
     try {
-      const restored = await api.restoreResourceRevision(selectedApp.id, resourceDocument.path, revision.id);
+      const restored = await api.restoreResourceRevision(selectedApp.id, resourceDocument.path, revision.id, resourceDocument.etag);
       await Promise.all([loadDetail(selectedApp), inspectResource(restored)]);
       setNotice({ tone: "success", message: `${resourceDocument.path} 리비전 복원 완료` });
     } catch (error) {

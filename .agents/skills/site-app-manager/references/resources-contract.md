@@ -19,7 +19,7 @@
 - Send `If-Match: <etag>` when updating an existing resource.
 - Handle `412 Precondition Failed` by fetching the latest content and resolving the conflict before retrying.
 - Expect immediate visibility through revalidation with `Cache-Control: no-cache, must-revalidate`.
-- Treat restore as an explicit administrative action. The current POC restore route does not accept an ETag precondition; list revisions immediately before restore and verify the returned current revision.
+- Treat restore as an explicit administrative action and send the latest current-resource ETag with `If-Match`.
 
 ## CLI operations
 
@@ -29,7 +29,7 @@ python3 scripts/platform_api.py resource-get --app-id APP_ID --path content/cata
 python3 scripts/platform_api.py resource-put --app-id APP_ID --path content/catalog.json --file catalog.json --etag '"CURRENT_ETAG"'
 python3 scripts/platform_api.py resource-put --app-id APP_ID --path docs/help.md --file help.md --create
 python3 scripts/platform_api.py resource-revisions --app-id APP_ID --path docs/help.md
-python3 scripts/platform_api.py resource-restore --app-id APP_ID --path docs/help.md --revision-id REVISION_ID
+python3 scripts/platform_api.py resource-restore --app-id APP_ID --path docs/help.md --revision-id REVISION_ID --etag '"CURRENT_ETAG"'
 ```
 
 ## API mapping

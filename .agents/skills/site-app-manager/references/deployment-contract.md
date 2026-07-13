@@ -26,13 +26,14 @@
   "files": ["index.html", "assets/app.js"],
   "capabilities": {
     "records": {"enabled": false},
-    "resources": {"enabled": true}
+    "resources": {"enabled": true},
+    "files": {"enabled": false}
   },
   "runtime": {"sdkVersion": "1.0.0"}
 }
 ```
 
-When records or resources are enabled, declare the pinned runtime SDK and embed its exact versioned script in the entrypoint. When records are enabled, add the record JSON Schema defined in the records contract. Create runtime `.json` and `.md` resources separately through the resource API; they are not manifest files.
+When records, resources, or files are enabled, declare the pinned runtime SDK and embed its exact versioned script in the entrypoint. When records are enabled, add the record JSON Schema defined in the records contract. Create runtime `.json` and `.md` resources separately through the resource API; they are not manifest files. Configure user-file MIME and size limits in the files capability.
 
 ## CLI operations
 

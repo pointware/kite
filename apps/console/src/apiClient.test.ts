@@ -75,4 +75,16 @@ describe("platform API adapter", () => {
       { id: "rev-1", isCurrent: false, resourcePath: "docs/guide.md" }
     ]);
   });
+
+  it("리소스 복원 요청에 현재 ETag를 전달함", async () => {
+    const fetcher = vi.fn(async () => jsonResponse({ revisionId: "rev-3" }));
+    const client = createApiClient("", fetcher);
+
+    await client.restoreResourceRevision("app-1", "docs/guide.md", "rev-1", '"rev-2"');
+
+    expect(fetcher).toHaveBeenCalledWith(
+      "/v1/apps/app-1/resources/docs/guide.md/revisions/rev-1/restore",
+      expect.objectContaining({ method: "POST", headers: expect.objectContaining({ "If-Match": '"rev-2"' }) })
+    );
+  });
 });

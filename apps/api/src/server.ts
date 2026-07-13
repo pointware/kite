@@ -7,6 +7,7 @@ import { PLATFORM_RUNTIME_PATH, PLATFORM_RUNTIME_SOURCE } from "./platform-runti
 import { PgRepository } from "./repository.js";
 import { registerAppRoutes } from "./routes/apps.js";
 import { registerDeploymentRoutes } from "./routes/deployments.js";
+import { registerFileRoutes } from "./routes/files.js";
 import { registerRecordRoutes } from "./routes/records.js";
 import { registerResourceRoutes } from "./routes/resources.js";
 import type { ObjectStorage } from "./storage.js";
@@ -36,6 +37,7 @@ export async function buildServer(input: { config: Config; repository: PgReposit
 
   registerAppRoutes(app, { config, repository, storage });
   registerDeploymentRoutes(app, { repository, storage });
+  registerFileRoutes(app, { repository, storage });
   registerResourceRoutes(app, { repository, storage });
   registerRecordRoutes(app, { repository });
 

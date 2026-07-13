@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
 import csv
 import hashlib
 import json
@@ -15,7 +17,7 @@ from datetime import date, datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path, PurePosixPath
 from typing import Any
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from validate_artifact import validate_artifact
@@ -25,6 +27,8 @@ RUNTIME_PATH = f"/__platform/sdk/{RUNTIME_VERSION}/platform-runtime.js"
 RUNTIME_SOURCE = Path(__file__).with_name("platform-runtime.js")
 SLUG_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 MAX_BODY_BYTES = 1024 * 1024
+MAX_FILE_BYTES = 5 * 1024 * 1024
+MAX_REQUEST_BYTES = 7 * 1024 * 1024
 CSP = (
     "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
     "script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'"
@@ -82,7 +86,7 @@ def _load_manifest(path: Path, artifact: Path) -> dict[str, Any]:
         raise ValueError("manifest capabilities are required")
     data_enabled = any(
         isinstance(capabilities.get(name), dict) and capabilities[name].get("enabled") is True
-        for name in ("records", "resources")
+        for name in ("records", "resources", "files")
     )
     runtime = manifest.get("runtime")
     if data_enabled and (not isinstance(runtime, dict) or runtime.get("sdkVersion") != RUNTIME_VERSION):
@@ -207,8 +211,10 @@ class LocalState:
             if payload.get("slug") != manifest["slug"] or payload.get("appId") != self.app_id:
                 raise ValueError("local data file belongs to a different app; use --reset or --data-file")
             self.records = payload.get("records", [])
+            self.files = payload.get("files", [])
         else:
             self.records = []
+            self.files = []
             for data in seeds:
                 timestamp = _now()
                 self.records.append({"id": str(uuid4()), "data": data, "createdAt": timestamp, "updatedAt": timestamp})
@@ -218,7 +224,7 @@ class LocalState:
         self.data_file.parent.mkdir(parents=True, exist_ok=True)
         temporary = self.data_file.with_suffix(self.data_file.suffix + ".tmp")
         temporary.write_text(
-            json.dumps({"version": 1, "appId": self.app_id, "slug": self.manifest["slug"], "records": self.records}, ensure_ascii=False, indent=2) + "\n",
+            json.dumps({"version": 1, "appId": self.app_id, "slug": self.manifest["slug"], "records": self.records, "files": self.files}, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
         os.replace(temporary, self.data_file)
@@ -275,6 +281,56 @@ class LocalState:
                     return
         raise LocalDevError(404, "NOT_FOUND", "record was not found")
 
+    def list_files(self) -> list[dict[str, Any]]:
+        with self.lock:
+            return [
+                {key: value for key, value in file.items() if key != "contentBase64"}
+                for file in reversed(self.files)
+            ]
+
+    def create_file(self, payload: Any) -> dict[str, Any]:
+        if not isinstance(payload, dict):
+            raise LocalDevError(422, "INVALID_FILE", "file upload must be a JSON object")
+        name = payload.get("name")
+        content_type = payload.get("contentType")
+        encoded = payload.get("contentBase64")
+        if not isinstance(name, str) or not name or len(name) > 255 or "\n" in name or "\r" in name:
+            raise LocalDevError(422, "INVALID_FILE", "file name is invalid")
+        if not isinstance(content_type, str) or not isinstance(encoded, str):
+            raise LocalDevError(422, "INVALID_FILE", "contentType and contentBase64 are required")
+        capability = self.manifest["capabilities"].get("files", {})
+        normalized_type = content_type.split(";", 1)[0].strip().lower()
+        allowed = capability.get("allowedContentTypes", ["image/png", "image/jpeg", "application/pdf", "text/plain"])
+        if normalized_type not in allowed:
+            raise LocalDevError(415, "UNSUPPORTED_FILE_TYPE", "file MIME type is not allowed")
+        try:
+            content = base64.b64decode(encoded, validate=True)
+        except (ValueError, binascii.Error) as error:
+            raise LocalDevError(422, "INVALID_FILE", "contentBase64 is invalid") from error
+        maximum = min(int(capability.get("maxFileBytes", MAX_FILE_BYTES)), MAX_FILE_BYTES)
+        if len(content) > maximum:
+            raise LocalDevError(413, "FILE_TOO_LARGE", f"file exceeds {maximum} bytes")
+        with self.lock:
+            file = {
+                "id": str(uuid4()),
+                "name": name,
+                "contentType": normalized_type,
+                "sizeBytes": len(content),
+                "createdAt": _now(),
+                "contentBase64": base64.b64encode(content).decode("ascii"),
+            }
+            self.files.append(file)
+            self._persist()
+            return {key: value for key, value in file.items() if key != "contentBase64"}
+
+    def get_file(self, file_id: str) -> tuple[dict[str, Any], bytes]:
+        with self.lock:
+            for file in self.files:
+                if file["id"] == file_id:
+                    metadata = {key: value for key, value in file.items() if key != "contentBase64"}
+                    return _json_copy(metadata), base64.b64decode(file["contentBase64"])
+        raise LocalDevError(404, "NOT_FOUND", "file was not found")
+
 
 class LocalDevServer(ThreadingHTTPServer):
     def __init__(self, address: tuple[str, int], artifact: Path, manifest: dict[str, Any], state: LocalState, resources: dict[str, Path]):
@@ -323,6 +379,9 @@ class LocalDevHandler(BaseHTTPRequestHandler):
                 return
             if method == "GET" and path.startswith(f"{prefix}/resources/"):
                 self._resource(path[len(f"{prefix}/resources/"):])
+                return
+            if path == f"{prefix}/files" or path.startswith(f"{prefix}/files/"):
+                self._files(method, path, prefix)
                 return
             site_prefix = f"/sites/{self.server.manifest['slug']}"
             if method == "GET" and (path == site_prefix or path.startswith(site_prefix + "/")):
@@ -384,6 +443,27 @@ class LocalDevHandler(BaseHTTPRequestHandler):
         etag = '"' + hashlib.sha256(body).hexdigest() + '"'
         self._bytes(200, body, content_type, {"ETag": etag, "Cache-Control": "no-cache, must-revalidate"})
 
+    def _files(self, method: str, path: str, prefix: str) -> None:
+        if self.server.manifest["capabilities"].get("files", {}).get("enabled") is not True:
+            raise LocalDevError(409, "CAPABILITY_DISABLED", "files capability is disabled")
+        collection = f"{prefix}/files"
+        file_id = path[len(collection):].lstrip("/")
+        if method == "GET" and not file_id:
+            self._json(200, self.server.state.list_files())
+        elif method == "POST" and not file_id:
+            self._json(201, self.server.state.create_file(self._request_json()))
+        elif method == "GET" and file_id:
+            file, body = self.server.state.get_file(file_id)
+            encoded_name = quote(file["name"], safe="")
+            self._bytes(200, body, file["contentType"], {
+                "Cache-Control": "private, no-store",
+                "Content-Disposition": f"attachment; filename*=UTF-8''{encoded_name}",
+                "X-Content-Type-Options": "nosniff",
+                "X-File-Name": encoded_name,
+            })
+        else:
+            raise LocalDevError(405, "METHOD_NOT_ALLOWED", "file method is not supported")
+
     def _static(self, relative: str) -> None:
         pure = PurePosixPath(relative)
         if pure.is_absolute() or any(part in {"", ".", ".."} for part in pure.parts):
@@ -404,8 +484,8 @@ class LocalDevHandler(BaseHTTPRequestHandler):
 
     def _request_json(self) -> Any:
         size = int(self.headers.get("Content-Length", "0"))
-        if size > MAX_BODY_BYTES:
-            raise LocalDevError(413, "REQUEST_TOO_LARGE", "request body exceeds 1 MiB")
+        if size > MAX_REQUEST_BYTES:
+            raise LocalDevError(413, "REQUEST_TOO_LARGE", "request body exceeds 7 MiB")
         return json.loads(self.rfile.read(size).decode("utf-8"))
 
     def _json(self, status: int, value: object) -> None:

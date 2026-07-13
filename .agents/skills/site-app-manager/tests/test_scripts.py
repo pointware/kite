@@ -223,11 +223,13 @@ class ApiCliTest(unittest.TestCase):
             "--app-id", "app-1",
             "--path", "docs/help.md",
             "--revision-id", "revision-1",
+            "--etag", '"rev-1"',
         )
         self.assertEqual(
             "/v1/apps/app-1/resources/docs%2Fhelp.md/revisions/revision-1/restore",
             ApiHandler.seen[-1]["path"],
         )
+        self.assertEqual('"rev-1"', ApiHandler.seen[-1]["headers"]["If-Match"])
 
     def test_upload_rejects_manifest_artifact_mismatch_locally(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

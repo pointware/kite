@@ -22,7 +22,14 @@ afterEach(async () => Promise.all(servers.splice(0).map((server) => server.close
 
 async function createServer(repositoryOverrides: Record<string, unknown> = {}, storageOverrides: Record<string, unknown> = {}) {
   const repository = { health: vi.fn(), ...repositoryOverrides } as unknown as PgRepository;
-  const storage = { ensureBucket: vi.fn(), health: vi.fn(), put: vi.fn(), get: vi.fn(), remove: vi.fn(), ...storageOverrides } as unknown as ObjectStorage;
+  const storage = {
+    ensureBucket: vi.fn().mockResolvedValue(undefined),
+    health: vi.fn().mockResolvedValue(undefined),
+    put: vi.fn().mockResolvedValue(undefined),
+    get: vi.fn(),
+    remove: vi.fn().mockResolvedValue(undefined),
+    ...storageOverrides
+  } as unknown as ObjectStorage;
   const server = await buildServer({ config, repository, storage });
   servers.push(server);
   return server;
@@ -82,6 +89,56 @@ describe("platform API", () => {
     expect(getResource).toHaveBeenCalledWith("11111111-1111-4111-8111-111111111111", "docs/guide.md");
   });
 
+  it("requires If-Match before restoring a resource revision", async () => {
+    const restoreResourceRevision = vi.fn();
+    const server = await createServer({ restoreResourceRevision });
+    const response = await server.inject({
+      method: "POST",
+      url: "/v1/apps/11111111-1111-4111-8111-111111111111/resources/catalog.json/revisions/22222222-2222-4222-8222-222222222222/restore"
+    });
+
+    expect(response.statusCode).toBe(428);
+    expect(response.json()).toMatchObject({ code: "PRECONDITION_REQUIRED" });
+    expect(restoreResourceRevision).not.toHaveBeenCalled();
+  });
+
+  it("passes the current ETag into resource restore", async () => {
+    const restoreResourceRevision = vi.fn().mockResolvedValue({ revisionId: "restored" });
+    const server = await createServer({ restoreResourceRevision });
+    const response = await server.inject({
+      method: "POST",
+      url: "/v1/apps/11111111-1111-4111-8111-111111111111/resources/docs/guide.md/revisions/22222222-2222-4222-8222-222222222222/restore",
+      headers: { "if-match": '"current-etag"' }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(restoreResourceRevision).toHaveBeenCalledWith(
+      "11111111-1111-4111-8111-111111111111",
+      "docs/guide.md",
+      "22222222-2222-4222-8222-222222222222",
+      '"current-etag"'
+    );
+  });
+
+  it("removes a newly stored resource object when the database write fails", async () => {
+    const put = vi.fn().mockResolvedValue(undefined);
+    const remove = vi.fn().mockResolvedValue(undefined);
+    const server = await createServer({
+      getResource: vi.fn().mockResolvedValue(null),
+      createResourceRevision: vi.fn().mockRejectedValue(new Error("database unavailable"))
+    }, { put, remove });
+    const response = await server.inject({
+      method: "PUT",
+      url: "/v1/apps/11111111-1111-4111-8111-111111111111/resources/catalog.json",
+      headers: { "content-type": "application/json", "if-none-match": "*" },
+      payload: { items: [] }
+    });
+
+    expect(response.statusCode).toBe(500);
+    expect(put).toHaveBeenCalledOnce();
+    expect(remove).toHaveBeenCalledWith(expect.stringMatching(/^resources\/11111111-1111-4111-8111-111111111111\/catalog\.json\//));
+  });
+
   it("resolves a published site's runtime app identity by slug", async () => {
     const getRuntimeAppBySlug = vi.fn().mockResolvedValue({
       id: "11111111-1111-4111-8111-111111111111",
@@ -127,5 +184,103 @@ describe("platform API", () => {
     expect(response.headers.etag).toBe('"etag"');
     expect(getResource).toHaveBeenCalledWith(appId, "catalog.json");
     expect(response.json()).toEqual({ items: [] });
+  });
+
+  it("stores and exposes a user file only when the capability allows its MIME type", async () => {
+    const appId = "11111111-1111-4111-8111-111111111111";
+    const createRuntimeFile = vi.fn().mockImplementation((input) => Promise.resolve({
+      id: input.id,
+      name: input.name,
+      contentType: input.contentType,
+      sizeBytes: input.sizeBytes,
+      createdAt: "2026-07-12T00:00:00.000Z"
+    }));
+    const put = vi.fn();
+    const server = await createServer({
+      getApp: vi.fn().mockResolvedValue({
+        capabilities: { files: { enabled: true, maxFileBytes: 1024, allowedContentTypes: ["image/png"] } }
+      }),
+      createRuntimeFile
+    }, { put });
+    const response = await server.inject({
+      method: "POST",
+      url: `/v1/runtime/apps/${appId}/files`,
+      payload: { name: "avatar.png", contentType: "image/png", contentBase64: Buffer.from("png").toString("base64") }
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toMatchObject({ name: "avatar.png", contentType: "image/png", sizeBytes: 3 });
+    expect(put).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`^runtime-files/${appId}/[0-9a-f-]{36}$`)), Buffer.from("png"), "image/png");
+    expect(createRuntimeFile).toHaveBeenCalledWith(expect.objectContaining({ appId, name: "avatar.png", contentType: "image/png", sizeBytes: 3 }));
+  });
+
+  it("rejects a user file outside the app MIME allowlist", async () => {
+    const appId = "11111111-1111-4111-8111-111111111111";
+    const put = vi.fn().mockResolvedValue(undefined);
+    const server = await createServer({
+      getApp: vi.fn().mockResolvedValue({
+        capabilities: { files: { enabled: true, maxFileBytes: 1024, allowedContentTypes: ["image/png"] } }
+      })
+    }, { put });
+    const response = await server.inject({
+      method: "POST",
+      url: `/v1/runtime/apps/${appId}/files`,
+      payload: { name: "note.txt", contentType: "text/plain", contentBase64: Buffer.from("note").toString("base64") }
+    });
+
+    expect(response.statusCode).toBe(415);
+    expect(response.json()).toMatchObject({ code: "UNSUPPORTED_FILE_TYPE" });
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("lists only metadata from the app-scoped file repository query", async () => {
+    const appId = "11111111-1111-4111-8111-111111111111";
+    const listRuntimeFiles = vi.fn().mockResolvedValue([{ id: "file-1", name: "note.txt", contentType: "text/plain", sizeBytes: 4 }]);
+    const server = await createServer({
+      getApp: vi.fn().mockResolvedValue({ capabilities: { files: { enabled: true } } }),
+      listRuntimeFiles
+    });
+    const response = await server.inject({ method: "GET", url: `/v1/runtime/apps/${appId}/files` });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual([{ id: "file-1", name: "note.txt", contentType: "text/plain", sizeBytes: 4 }]);
+    expect(listRuntimeFiles).toHaveBeenCalledWith(appId);
+  });
+
+  it("removes a newly stored user file when its metadata write fails", async () => {
+    const appId = "11111111-1111-4111-8111-111111111111";
+    const remove = vi.fn().mockResolvedValue(undefined);
+    const server = await createServer({
+      getApp: vi.fn().mockResolvedValue({
+        capabilities: { files: { enabled: true, maxFileBytes: 1024, allowedContentTypes: ["text/plain"] } }
+      }),
+      createRuntimeFile: vi.fn().mockRejectedValue(new Error("database unavailable"))
+    }, { put: vi.fn().mockResolvedValue(undefined), remove });
+    const response = await server.inject({
+      method: "POST",
+      url: `/v1/runtime/apps/${appId}/files`,
+      payload: { name: "note.txt", contentType: "text/plain", contentBase64: Buffer.from("note").toString("base64") }
+    });
+
+    expect(response.statusCode).toBe(500);
+    expect(remove).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`^runtime-files/${appId}/[0-9a-f-]{36}$`)));
+  });
+
+  it("downloads an app-scoped user file", async () => {
+    const appId = "11111111-1111-4111-8111-111111111111";
+    const fileId = "22222222-2222-4222-8222-222222222222";
+    const getRuntimeFile = vi.fn().mockResolvedValue({ objectKey: `runtime-files/${appId}/${fileId}`, contentType: "text/plain" });
+    const server = await createServer({
+      getApp: vi.fn().mockResolvedValue({ capabilities: { files: { enabled: true } } }),
+      getRuntimeFile
+    }, { get: vi.fn().mockResolvedValue(Buffer.from("hello")) });
+    const response = await server.inject({ method: "GET", url: `/v1/runtime/apps/${appId}/files/${fileId}` });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["content-type"]).toContain("text/plain");
+    expect(response.headers["content-disposition"]).toContain("attachment");
+    expect(response.headers["x-content-type-options"]).toBe("nosniff");
+    expect(response.body).toBe("hello");
+    expect(getRuntimeFile).toHaveBeenCalledWith(appId, fileId);
   });
 });

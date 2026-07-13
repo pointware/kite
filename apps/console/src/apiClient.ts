@@ -129,10 +129,10 @@ export function createApiClient(
       }));
     },
 
-    restoreResourceRevision(appId: string, resourcePath: string, revisionId: string): Promise<ContentResource> {
+    restoreResourceRevision(appId: string, resourcePath: string, revisionId: string, currentEtag: string): Promise<ContentResource> {
       return requestJson(
         `/v1/apps/${encodeURIComponent(appId)}/resources/${encodeResourcePath(resourcePath)}/revisions/${encodeURIComponent(revisionId)}/restore`,
-        { method: "POST" }
+        { method: "POST", headers: { "If-Match": currentEtag } }
       );
     },
 
