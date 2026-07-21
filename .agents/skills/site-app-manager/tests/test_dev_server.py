@@ -6,6 +6,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -67,6 +68,7 @@ class LocalDevServerTest(unittest.TestCase):
         self.resource = self.root / "catalog.json"
         self.resource.write_text('{"title":"Local catalog"}\n', encoding="utf-8")
         self.data_file = self.root / "local-records.json"
+        self.llm_fixture = None
         self.server = None
         self.thread = None
 
@@ -84,6 +86,7 @@ class LocalDevServerTest(unittest.TestCase):
             self.seed,
             [f"content/catalog.json={self.resource}"],
             reset,
+            self.llm_fixture,
         )
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -180,6 +183,93 @@ class LocalDevServerTest(unittest.TestCase):
         expected = platform_source.split("String.raw`", 1)[1].rsplit("`;", 1)[0]
         bundled = (SCRIPTS / "platform-runtime.js").read_text(encoding="utf-8")
         self.assertEqual(expected, bundled)
+
+        platform_source_v1_1 = (repository_root / "apps/api/src/platform-runtime-v1-1.ts").read_text(encoding="utf-8")
+        expected_v1_1 = platform_source_v1_1.split("String.raw`", 1)[1].rsplit("`;", 1)[0]
+        bundled_v1_1 = (SCRIPTS / "platform-runtime-1.1.0.js").read_text(encoding="utf-8")
+        self.assertEqual(expected_v1_1, bundled_v1_1)
+
+    def test_serves_the_sdk_version_declared_by_the_manifest(self) -> None:
+        manifest = json.loads(self.manifest.read_text(encoding="utf-8"))
+        manifest["runtime"]["sdkVersion"] = "1.1.0"
+        self.manifest.write_text(json.dumps(manifest), encoding="utf-8")
+        (self.artifact / "index.html").write_text(
+            '<script src="/__platform/sdk/1.1.0/platform-runtime.js" defer></script>'
+            '<script src="app.js" defer></script><main>Local app</main>',
+            encoding="utf-8",
+        )
+
+        self._start()
+
+        with self._request("GET", "/__platform/sdk/1.1.0/platform-runtime.js") as response:
+            source = response.read().decode("utf-8")
+        self.assertIn('var VERSION = "1.1.0"', source)
+        self.assertIn("llm: Object.freeze", source)
+
+    def test_llm_fixture_lists_models_and_consumes_responses_once_in_order(self) -> None:
+        self._use_llm_runtime([
+            {"status": 200, "body": {"id": "resp_1", "object": "response", "output": []}},
+            {"status": 200, "body": {"id": "resp_2", "object": "response", "output": []}},
+            {"status": 429, "error": {"type": "rate_limit_error", "code": "rate_limit_exceeded", "message": "mock limit"}},
+        ])
+        self._start()
+        with self._request("GET", "/sites/local-inventory/__platform/context") as response:
+            app_id = json.load(response)["appId"]
+        models_path = f"/v1/runtime/apps/{app_id}/llm/models"
+        responses_path = f"/v1/runtime/apps/{app_id}/llm/responses"
+
+        for _ in range(2):
+            with self._request("GET", models_path) as response:
+                self.assertEqual(["mock-model"], [model["id"] for model in json.load(response)["data"]])
+        with self._request("POST", responses_path, {"model": "mock-model", "input": "first"}) as response:
+            self.assertEqual("resp_1", json.load(response)["id"])
+        with self._request("POST", responses_path, {"model": "mock-model", "input": "second"}) as response:
+            self.assertEqual("resp_2", json.load(response)["id"])
+        with self.assertRaises(HTTPError) as upstream_error:
+            self._request("POST", responses_path, {"model": "mock-model", "input": "third"})
+        self.assertEqual(429, upstream_error.exception.code)
+        self.assertEqual("LLM_GATEWAY_ERROR", json.load(upstream_error.exception)["code"])
+        with self.assertRaises(HTTPError) as exhausted:
+            self._request("POST", responses_path, {"model": "mock-model", "input": "fourth"})
+        self.assertEqual(409, exhausted.exception.code)
+        self.assertEqual("LLM_MOCK_EXHAUSTED", json.load(exhausted.exception)["code"])
+
+        self._stop()
+        self._start()
+        with self._request("POST", responses_path, {"model": "mock-model", "input": "after restart"}) as response:
+            self.assertEqual("resp_1", json.load(response)["id"])
+
+    def test_llm_fixture_consumption_is_thread_safe(self) -> None:
+        self._use_llm_runtime([
+            {"status": 200, "body": {"id": f"resp_{index}", "object": "response", "output": []}}
+            for index in range(8)
+        ])
+        self._start()
+        app_id = self.server.state.app_id
+        path = f"/v1/runtime/apps/{app_id}/llm/responses"
+
+        def consume(index: int) -> str:
+            with self._request("POST", path, {"model": "mock-model", "input": str(index)}) as response:
+                return json.load(response)["id"]
+
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            consumed = list(executor.map(consume, range(8)))
+        self.assertEqual({f"resp_{index}" for index in range(8)}, set(consumed))
+
+    def _use_llm_runtime(self, responses: list[dict[str, object]]) -> None:
+        manifest = json.loads(self.manifest.read_text(encoding="utf-8"))
+        manifest["runtime"]["sdkVersion"] = "1.1.0"
+        self.manifest.write_text(json.dumps(manifest), encoding="utf-8")
+        (self.artifact / "index.html").write_text(
+            '<script src="/__platform/sdk/1.1.0/platform-runtime.js" defer></script>'
+            '<script src="app.js" defer></script><main>Local app</main>',
+            encoding="utf-8",
+        )
+        self.llm_fixture = self.root / "llm-fixture.json"
+        self.llm_fixture.write_text(
+            json.dumps({"models": ["mock-model"], "responses": responses}),
+            encoding="utf-8",
+        )
 
 
 if __name__ == "__main__":

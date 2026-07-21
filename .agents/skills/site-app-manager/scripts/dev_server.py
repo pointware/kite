@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Serve a Site App locally with persistent records and read-only resources."""
+"""Serve a Site App locally with persistent data and deterministic LLM fixtures."""
 
 from __future__ import annotations
 
@@ -22,9 +22,10 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from validate_artifact import validate_artifact
 
-RUNTIME_VERSION = "1.0.0"
-RUNTIME_PATH = f"/__platform/sdk/{RUNTIME_VERSION}/platform-runtime.js"
-RUNTIME_SOURCE = Path(__file__).with_name("platform-runtime.js")
+RUNTIME_SOURCES = {
+    "1.0.0": Path(__file__).with_name("platform-runtime.js"),
+    "1.1.0": Path(__file__).with_name("platform-runtime-1.1.0.js"),
+}
 SLUG_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 MAX_BODY_BYTES = 1024 * 1024
 MAX_FILE_BYTES = 5 * 1024 * 1024
@@ -42,6 +43,57 @@ class LocalDevError(Exception):
         self.code = code
         self.message = message
         self.details = details
+
+
+class LlmFixture:
+    def __init__(self, path: Path):
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(payload, dict):
+            raise ValueError("LLM fixture must be a JSON object")
+        models = payload.get("models")
+        responses = payload.get("responses")
+        if not isinstance(models, list) or not models or not all(isinstance(model, str) and model for model in models):
+            raise ValueError("LLM fixture models must be a non-empty string array")
+        if not isinstance(responses, list):
+            raise ValueError("LLM fixture responses must be an array")
+        for index, response in enumerate(responses):
+            if not isinstance(response, dict):
+                raise ValueError(f"LLM fixture response {index} must be an object")
+            status = response.get("status", 200)
+            if not isinstance(status, int) or not 200 <= status <= 599:
+                raise ValueError(f"LLM fixture response {index} has an invalid status")
+            if ("body" in response) == ("error" in response):
+                raise ValueError(f"LLM fixture response {index} requires exactly one of body or error")
+            if "error" in response and not isinstance(response["error"], dict):
+                raise ValueError(f"LLM fixture response {index} error must be an object")
+        self.models = list(dict.fromkeys(models))
+        self.responses = responses
+        self.index = 0
+        self.lock = threading.Lock()
+
+    def list_models(self) -> dict[str, Any]:
+        return {"object": "list", "data": [{"id": model, "object": "model"} for model in self.models]}
+
+    def consume(self) -> tuple[int, object]:
+        with self.lock:
+            if self.index >= len(self.responses):
+                raise LocalDevError(409, "LLM_MOCK_EXHAUSTED", "LLM fixture responses are exhausted; add the expected call")
+            response = _json_copy(self.responses[self.index])
+            self.index += 1
+        status = response.get("status", 200)
+        if "body" in response:
+            return status, response["body"]
+        error = response["error"]
+        upstream = {
+            key: error[key]
+            for key in ("type", "code", "param")
+            if isinstance(error.get(key), str) or error.get(key) is None and key in error
+        }
+        return status, {
+            "code": "LLM_GATEWAY_ERROR",
+            "message": "LLM gateway 요청에 실패함",
+            "details": {"upstream": upstream},
+        }
 
 
 def _now() -> str:
@@ -89,8 +141,17 @@ def _load_manifest(path: Path, artifact: Path) -> dict[str, Any]:
         for name in ("records", "resources", "files")
     )
     runtime = manifest.get("runtime")
-    if data_enabled and (not isinstance(runtime, dict) or runtime.get("sdkVersion") != RUNTIME_VERSION):
-        raise ValueError(f"data capabilities require runtime SDK {RUNTIME_VERSION}")
+    if data_enabled and not isinstance(runtime, dict):
+        raise ValueError("data capabilities require runtime SDK 1.0.0 or 1.1.0")
+    if runtime is not None and not isinstance(runtime, dict):
+        raise ValueError("manifest runtime must be an object")
+    if isinstance(runtime, dict):
+        runtime_version = runtime.get("sdkVersion")
+        if runtime_version not in RUNTIME_SOURCES:
+            raise ValueError("runtime sdkVersion must be 1.0.0 or 1.1.0")
+        runtime_path = f"/__platform/sdk/{runtime_version}/platform-runtime.js"
+        if runtime_path not in (artifact / entrypoint).read_text(encoding="utf-8"):
+            raise ValueError(f"entrypoint must embed {runtime_path}")
     if capabilities.get("records", {}).get("enabled") is True and not isinstance(manifest.get("recordSchema"), dict):
         raise ValueError("records capability requires recordSchema")
     return manifest
@@ -333,13 +394,24 @@ class LocalState:
 
 
 class LocalDevServer(ThreadingHTTPServer):
-    def __init__(self, address: tuple[str, int], artifact: Path, manifest: dict[str, Any], state: LocalState, resources: dict[str, Path]):
+    def __init__(
+        self,
+        address: tuple[str, int],
+        artifact: Path,
+        manifest: dict[str, Any],
+        state: LocalState,
+        resources: dict[str, Path],
+        llm_fixture: LlmFixture | None,
+    ):
         super().__init__(address, LocalDevHandler)
         self.artifact = artifact.resolve()
         self.manifest = manifest
         self.state = state
         self.resources = resources
-        self.runtime_source = RUNTIME_SOURCE.read_bytes()
+        runtime_version = manifest.get("runtime", {}).get("sdkVersion", "1.0.0")
+        self.runtime_path = f"/__platform/sdk/{runtime_version}/platform-runtime.js"
+        self.runtime_source = RUNTIME_SOURCES[runtime_version].read_bytes()
+        self.llm_fixture = llm_fixture
 
 
 class LocalDevHandler(BaseHTTPRequestHandler):
@@ -366,7 +438,7 @@ class LocalDevHandler(BaseHTTPRequestHandler):
                 self.send_header("Location", f"/sites/{self.server.manifest['slug']}/")
                 self.end_headers()
                 return
-            if method == "GET" and path == RUNTIME_PATH:
+            if method == "GET" and path == self.server.runtime_path:
                 self._bytes(200, self.server.runtime_source, "text/javascript; charset=utf-8", {"Cache-Control": "public, max-age=31536000, immutable"})
                 return
             context_path = f"/sites/{self.server.manifest['slug']}/__platform/context"
@@ -382,6 +454,9 @@ class LocalDevHandler(BaseHTTPRequestHandler):
                 return
             if path == f"{prefix}/files" or path.startswith(f"{prefix}/files/"):
                 self._files(method, path, prefix)
+                return
+            if path == f"{prefix}/llm/models" or path == f"{prefix}/llm/responses":
+                self._llm(method, path, prefix)
                 return
             site_prefix = f"/sites/{self.server.manifest['slug']}"
             if method == "GET" and (path == site_prefix or path.startswith(site_prefix + "/")):
@@ -464,6 +539,24 @@ class LocalDevHandler(BaseHTTPRequestHandler):
         else:
             raise LocalDevError(405, "METHOD_NOT_ALLOWED", "file method is not supported")
 
+    def _llm(self, method: str, path: str, prefix: str) -> None:
+        fixture = self.server.llm_fixture
+        if method == "GET" and path == f"{prefix}/llm/models":
+            self._json(200, fixture.list_models() if fixture else {"object": "list", "data": []})
+            return
+        if method != "POST" or path != f"{prefix}/llm/responses":
+            raise LocalDevError(405, "METHOD_NOT_ALLOWED", "LLM method is not supported")
+        if fixture is None:
+            raise LocalDevError(503, "LLM_GATEWAY_UNAVAILABLE", "LLM fixture is not configured")
+        payload = self._request_json(max_bytes=None)
+        if not isinstance(payload, dict):
+            raise LocalDevError(400, "INVALID_LLM_REQUEST", "LLM request must be a JSON object")
+        model = payload.get("model")
+        if model not in fixture.models:
+            raise LocalDevError(403, "LLM_MODEL_NOT_ALLOWED", "LLM model is not allowed", {"model": model})
+        status, response = fixture.consume()
+        self._json(status, response)
+
     def _static(self, relative: str) -> None:
         pure = PurePosixPath(relative)
         if pure.is_absolute() or any(part in {"", ".", ".."} for part in pure.parts):
@@ -482,10 +575,10 @@ class LocalDevHandler(BaseHTTPRequestHandler):
             content_type += "; charset=utf-8"
         self._bytes(200, source.read_bytes(), content_type, {"Content-Security-Policy": CSP, "Cache-Control": "no-cache"})
 
-    def _request_json(self) -> Any:
+    def _request_json(self, max_bytes: int | None = MAX_REQUEST_BYTES) -> Any:
         size = int(self.headers.get("Content-Length", "0"))
-        if size > MAX_REQUEST_BYTES:
-            raise LocalDevError(413, "REQUEST_TOO_LARGE", "request body exceeds 7 MiB")
+        if max_bytes is not None and size > max_bytes:
+            raise LocalDevError(413, "REQUEST_TOO_LARGE", f"request body exceeds {max_bytes} bytes")
         return json.loads(self.rfile.read(size).decode("utf-8"))
 
     def _json(self, status: int, value: object) -> None:
@@ -514,6 +607,7 @@ def create_server(
     seed_csv: Path | None = None,
     resource_values: list[str] | None = None,
     reset: bool = False,
+    llm_fixture_path: Path | None = None,
 ) -> LocalDevServer:
     result = validate_artifact(artifact)
     if not result.valid:
@@ -538,7 +632,8 @@ def create_server(
             raise ValueError(f"resource file does not exist: {source}")
         resources[resource_path] = source
     state = LocalState(manifest, data_file.resolve(), seeds, reset)
-    return LocalDevServer((host, port), artifact, manifest, state, resources)
+    llm_fixture = LlmFixture(llm_fixture_path.resolve()) if llm_fixture_path else None
+    return LocalDevServer((host, port), artifact, manifest, state, resources, llm_fixture)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -550,6 +645,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--data-file", type=Path, help="persistent local record file")
     parser.add_argument("--seed-csv", type=Path, help="initial records used only when the local data file does not exist")
     parser.add_argument("--resource", action="append", default=[], metavar="PATH=FILE", help="map a read-only JSON or Markdown resource")
+    parser.add_argument("--llm-fixture", type=Path, help="sequential local LLM response fixture kept outside the artifact")
     parser.add_argument("--reset", action="store_true", help="replace local records with the current seed data")
     return parser
 
@@ -557,7 +653,17 @@ def _parser() -> argparse.ArgumentParser:
 def main() -> int:
     args = _parser().parse_args()
     try:
-        server = create_server(args.artifact, args.manifest, args.host, args.port, args.data_file, args.seed_csv, args.resource, args.reset)
+        server = create_server(
+            args.artifact,
+            args.manifest,
+            args.host,
+            args.port,
+            args.data_file,
+            args.seed_csv,
+            args.resource,
+            args.reset,
+            args.llm_fixture,
+        )
     except (OSError, ValueError, json.JSONDecodeError) as error:
         print(json.dumps({"error": {"code": "LOCAL_DEV_START_FAILED", "message": str(error)}}, ensure_ascii=False))
         return 1

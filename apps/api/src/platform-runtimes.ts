@@ -1,0 +1,19 @@
+import {
+  PLATFORM_RUNTIME_PATH,
+  PLATFORM_RUNTIME_SOURCE,
+  PLATFORM_RUNTIME_VERSION
+} from "./platform-runtime.js";
+import {
+  PLATFORM_RUNTIME_V1_1_PATH,
+  PLATFORM_RUNTIME_V1_1_SOURCE,
+  PLATFORM_RUNTIME_V1_1_VERSION
+} from "./platform-runtime-v1-1.js";
+
+export const PLATFORM_RUNTIMES = [
+  { version: PLATFORM_RUNTIME_VERSION, path: PLATFORM_RUNTIME_PATH, source: PLATFORM_RUNTIME_SOURCE },
+  { version: PLATFORM_RUNTIME_V1_1_VERSION, path: PLATFORM_RUNTIME_V1_1_PATH, source: PLATFORM_RUNTIME_V1_1_SOURCE }
+] as const;
+
+export const PLATFORM_RUNTIME_BY_VERSION = new Map(
+  PLATFORM_RUNTIMES.map((runtime) => [runtime.version, runtime])
+);

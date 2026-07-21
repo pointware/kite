@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { uploadVersionSchema } from "./index.js";
+import { runtimeSchema, uploadVersionSchema } from "./index.js";
 
 const manifest = {
   contractVersion: "1" as const,
@@ -71,5 +71,16 @@ describe("uploadVersionSchema", () => {
       },
       files: [{ path: "index.html", contentBase64: "", contentType: "text/html" }]
     })).toThrow(/runtime SDK is required/);
+  });
+});
+
+describe("runtimeSchema", () => {
+  it("accepts the immutable 1.0.0 SDK and the additive 1.1.0 SDK", () => {
+    expect(runtimeSchema.parse({ sdkVersion: "1.0.0" })).toEqual({ sdkVersion: "1.0.0" });
+    expect(runtimeSchema.parse({ sdkVersion: "1.1.0" })).toEqual({ sdkVersion: "1.1.0" });
+  });
+
+  it("rejects an unsupported SDK version", () => {
+    expect(() => runtimeSchema.parse({ sdkVersion: "1.2.0" })).toThrow();
   });
 });

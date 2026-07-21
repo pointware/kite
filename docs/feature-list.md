@@ -49,17 +49,18 @@
 | --- | --- | --- |
 | 앱 등록 | 앱 이름, slug, capability, record schema 등록 | 구현 완료 |
 | 버전 관리 | 정적 artifact 업로드, draft URL 발급, 운영 publish, rollback | 구현 완료 |
-| 런타임 연동 | 배포 컨텍스트 자동 발견 SDK, records/resources/files API 제공 | 구현 완료 |
+| 런타임 연동 | 배포 컨텍스트 자동 발견 SDK, records/resources/files/LLM API 제공 | 구현 완료·검증 완료 |
+| LLM gateway | 서버 credential 기반 모델 목록, non-stream Responses, function tool 전달 | 구현 완료·fixture 검증 완료 |
 | 콘텐츠 관리 | JSON/Markdown 리소스 저장, ETag 갱신, 리비전 이력, restore | 구현 완료 |
 | 데이터 관리 | JSON Schema 기반 record CRUD, 검색, 정렬, 페이지네이션 | 구현 완료 |
 | 파일 관리 | 앱별 사용자 파일 업로드, 목록, 다운로드, MIME·크기 제한 | 구현 완료·검증 완료 |
 | 초기 데이터 적재 | CSV 최초 1회 import, 타입 강제 변환, 헤더 검증 | 구현 완료 |
-| 운영 콘솔 | 앱 목록, 버전 대장, 리소스 원문/리비전 확인, publish/rollback/restore | 구현 완료 |
+| 운영 콘솔 | 앱 목록, 버전 대장, artifact ZIP 다운로드·재업로드, 리소스 원문/리비전 확인, publish/rollback/restore | 구현 완료 |
 | 제작 지원 | 로컬 런타임 서버, artifact 사전 검증, 관리 API CLI | 구현 완료·검증 완료 |
 | 운영 기반 | PostgreSQL 메타데이터/레코드 저장, MinIO artifact/리소스 저장, 상태 점검 | 구현 완료 |
 | 예제 앱 | 재고 관리, 요청 관리, 서비스 카탈로그, 장애 핸드북 | 구현 완료 |
 | 인증/권한 | 사용자 인증, 앱별 권한, 감사 로그 | 미구현 |
-| 콘솔 작성 기능 | 콘솔에서 앱 생성, artifact 업로드, 리소스 편집 | 미구현 |
+| 콘솔 작성 기능 | 기존 artifact 다운로드·재업로드 구현, 앱 생성·리소스 편집 미구현 | 부분 구현 |
 
 ## 기능 이용 경로
 
@@ -86,13 +87,16 @@
 | capability 선언 | 앱별로 `records`, `resources`, `files` 사용 여부를 선언 가능 | 모두 비활성화 시 정적 앱으로 동작 |
 | record schema 등록 | records 기능 사용 시 JSON Schema 등록 가능 | records 사용 앱은 schema 필수 |
 | manifest 계약 검증 | 업로드 시 contract version, slug, entrypoint, 파일 목록 검증 | 계약 위반 시 업로드 거부 |
-| runtime SDK 버전 고정 | records/resources/files 사용 앱은 지정된 SDK 버전과 embed 경로 필수 | 런타임 계약 강제 |
+| runtime SDK 버전 고정 | runtime API 사용 앱은 지정된 SDK 버전과 embed 경로 필수 | LLM 앱은 1.1.0 사용 |
 
 ### 2. 정적 앱 버전 업로드와 배포
 
 | Feature | 설명 | 비고 |
 | --- | --- | --- |
 | artifact 업로드 | manifest와 파일 목록을 함께 받아 버전 생성 | 파일별 base64 업로드 방식 |
+| artifact 다운로드 | 선택한 immutable version의 파일을 ZIP으로 다운로드 | manifest·runtime data 제외 |
+| ZIP 재업로드 | 기준 version manifest를 재사용해 수정 ZIP을 새 draft로 생성 | 기존 version과 production pointer 불변 |
+| ZIP artifact 검증 | 경로, 중복, symlink, 확장자, UTF-8, JSON, 외부 dependency, 파일 수·크기 검증 | 계약 위반 시 저장 전 거부 |
 | 파일 경로 안전성 검증 | 상대 POSIX 경로만 허용하고 이상 경로 차단 | `..`, 절대경로, 역슬래시 차단 |
 | 파일 용량 제한 | 정적 파일당 10MB 제한 | 과대 artifact 방지 |
 | 업로드 파일 수 제한 | 버전당 최대 500개 파일 허용 | 계약 검증 단계에서 차단 |
@@ -110,7 +114,7 @@
 | production 서빙 | 운영 중인 버전의 정적 파일 서빙 | 기본 CSP 헤더 포함 |
 | 배포 컨텍스트 조회 | draft/production URL에서 앱 ID, slug, version, capability 확인 가능 | 앱 코드에서 관리 API 탐색 불필요 |
 | 런타임 앱 조회 | slug 기준으로 런타임 앱 식별 가능 | 배포된 앱 전용 |
-| 공통 SDK 배포 | `/__platform/sdk/1.0.0/platform-runtime.js` 제공 | 앱 코드의 공통 진입점 |
+| 버전 고정 SDK 배포 | `/__platform/sdk/1.0.0/platform-runtime.js`, `/__platform/sdk/1.1.0/platform-runtime.js` 제공 | 기존 데이터 앱 호환성과 LLM 확장 분리 |
 
 ### 4. Records 데이터 기능
 
@@ -171,6 +175,8 @@
 | 앱 선택 기반 상세 화면 | 선택 앱 기준으로 버전/리소스 정보를 병렬 조회 | 앱 전환 경쟁 조건 방지 처리 포함 |
 | 배포 현황 보드 | live URL, latest draft URL 표시 | 새 창 열기 가능 |
 | 버전 대장 | 버전 상태, 생성 시각, 배포 시각 확인 | draft/published/current 구분 |
+| artifact ZIP 다운로드 | 각 버전의 정적 파일을 로컬 수정용 ZIP으로 받기 | version별 제공 |
+| 수정 ZIP 재업로드 | 선택한 기준 버전 manifest로 수정본을 새 draft 생성 | 성공 후 latest draft 갱신 |
 | publish 실행 | 초안 버전을 운영으로 승격 가능 | 콘솔 버튼 제공 |
 | rollback 실행 | 과거 버전으로 복귀 가능 | 사용자 확인 후 실행 |
 | 리소스 목록 | 리소스 경로, 타입, 크기, 수정 시각 표시 | resources capability 앱만 노출 |
@@ -187,10 +193,12 @@
 | 배포 컨텍스트 자동 발견 | 현재 URL이 draft인지 production인지 보고 context endpoint 자동 호출 | 앱 코드 단순화 |
 | slug 기반 연결 | 필요 시 slug로도 런타임 연결 가능 | 특수 진입 경로 대응 |
 | 공통 에러 모델 | HTTP status, code, details, request ID를 포함한 오류 제공 | 앱단 예외 처리 일관화 |
-| 요청 타임아웃 | 기본 10초 타임아웃 적용 | abort signal 지원 |
+| 일반 요청 타임아웃 | records/resources/files 요청에 기본 10초 타임아웃 적용 | abort signal 지원 |
 | records API 래핑 | list/get/create/update/delete 제공 | 브라우저 앱용 JS 인터페이스 |
 | resources API 래핑 | `get(path)` 제공 | ETag와 content-type 함께 반환 |
 | files API 래핑 | `list/upload/get` 제공 | 다운로드는 Blob 반환 |
+| LLM 모델 목록 | `llm.models.list()`로 서버 allowlist 조회 | credential 비노출 |
+| LLM Responses | `llm.responses.create()`로 text·function tool 요청 | non-stream, stateless, 자동 retry·SDK timeout 없음 |
 
 ### 9. 제작·배포 지원 도구
 
@@ -202,6 +210,7 @@
 | 로컬 런타임 미리보기 | 업로드 없이 production URL 구조와 Runtime SDK를 로컬에서 실행 | 정적 서빙과 CSP 포함 |
 | 로컬 records 저장 | 로컬 미리보기에서 record CRUD와 schema 검증 제공 | `.site-app`에 로컬 상태 저장, 원격 데이터와 자동 동기화하지 않음 |
 | 로컬 resources 조회 | 로컬 미리보기에서 JSON/Markdown 리소스 읽기 제공 | 읽기 전용 |
+| 로컬 LLM fixture | 모델 목록과 순차 Responses queue 제공 | 외부 호출 없음, 동시 소비 잠금, 재시작 시 초기화 |
 | 관리 API CLI | 앱 생성, 업로드, 버전 조회, publish, rollback, CSV import, 리소스 조회·갱신·restore 지원 | 제작자와 자동화 에이전트용 |
 
 ### 10. 운영 데이터와 실행 기반
@@ -261,9 +270,9 @@
 - 내부 POC 기준 구조이며 외부 사용자용 서비스 설계는 아직 아님
 - 사용자가 미리 빌드한 정적 산출물을 받는 artifact hosting 구조이며 플랫폼 build pipeline은 없음
 - 정적 웹앱 배포가 전제이며 서버 실행형 앱 호스팅은 없음
-- records/resources/files 외의 connector·secret 같은 고급 앱 capability 체계는 없음
+- records/resources/files 외의 manifest capability 체계는 없으며 LLM은 SDK 1.1.0의 공통 runtime API로 제공함
 - 배포 앱의 리소스 접근은 읽기 전용이며 쓰기는 관리 API/CLI 경로로만 가능함
-- 리소스 쓰기와 앱 생성/업로드는 API 중심이며 콘솔 작성 UI는 없음
+- 리소스 쓰기와 앱 생성은 API 중심이며 콘솔은 기존 artifact의 ZIP 다운로드·재업로드만 제공함
 - 로컬 개발 데이터는 원격 데이터와 분리되며 자동 승격·동기화되지 않음
 
 ### 미구현 또는 차기 검토 필요 항목
@@ -271,7 +280,7 @@
 - 사용자 로그인, 역할 기반 권한, 앱별 접근 제어
 - 감사 로그와 변경 이력 감사 화면
 - 승인 워크플로우와 다단계 배포 정책
-- 운영 콘솔에서의 앱 생성, artifact 업로드, 리소스 직접 편집
+- 운영 콘솔에서의 앱 생성과 리소스 직접 편집
 - 앱 정보·capability·record schema 수정과 앱/버전 삭제
 - 외부 API connector catalog와 외부 API proxy
 - 사용자 파일 삭제와 앱별 총 저장량 quota
@@ -304,6 +313,7 @@
 2. 앱별 데이터는 records API로 운영 가능함
 3. 앱별 운영 콘텐츠는 JSON/Markdown 리소스로 즉시 교체 가능함
 4. 앱별 사용자 파일은 선언된 MIME·크기 범위에서 저장·조회 가능함
-5. 운영자는 콘솔에서 버전과 콘텐츠 리비전을 추적하고 복구 가능함
+5. 앱은 server-side credential을 노출하지 않고 allowlisted LLM을 호출 가능함
+6. 운영자는 콘솔에서 버전과 콘텐츠 리비전을 추적하고 복구 가능함
 
 이 기준에서 다음 단계 기획은 `콘솔 작성 기능 추가`, `권한 체계 추가`, `배포 승인/감사 체계 추가` 중 무엇을 우선할지 결정하는 흐름이 자연스러움.

@@ -13,9 +13,10 @@ type Props = {
   onRetry: () => void;
   onPublish: (version: AppVersion) => void;
   onRollback: (version: AppVersion) => void;
+  onUpload: (version: AppVersion, archive: File) => void;
 };
 
-export function DeploymentDesk({ app, versions, latestDraft, loading, error, action, onRetry, onPublish, onRollback }: Props) {
+export function DeploymentDesk({ app, versions, latestDraft, loading, error, action, onRetry, onPublish, onRollback, onUpload }: Props) {
   return (
     <section className="deployment-panel" aria-labelledby="deployment-title">
       {!app ? (
@@ -44,21 +45,44 @@ export function DeploymentDesk({ app, versions, latestDraft, loading, error, act
               ) : (
                 <div className="table-scroll">
                   <table>
-                    <thead><tr><th>버전</th><th>상태</th><th>생성</th><th>배포</th><th><span className="sr-only">작업</span></th></tr></thead>
+                    <thead><tr><th>버전</th><th>상태</th><th>생성</th><th>배포</th><th>자료</th><th><span className="sr-only">작업</span></th></tr></thead>
                     <tbody>
                       {versions.map((version) => {
                         const isCurrent = app.currentVersionId === version.id;
                         const isBusy = action?.id === version.id;
+                        const isUploading = action?.type === "upload" && isBusy;
+                        const isPublishing = action?.type === "publish" && isBusy;
+                        const isRollingBack = action?.type === "rollback" && isBusy;
                         return (
                           <tr key={version.id} className={isCurrent ? "is-current" : ""}>
                             <td><strong>{shortId(version.id)}</strong>{isCurrent && <small>CURRENT</small>}</td>
                             <td><StatusTag value={isCurrent ? "live" : version.status} /></td>
                             <td>{formatDate(version.createdAt)}</td><td>{formatDate(version.publishedAt)}</td>
                             <td>
+                              <div className="artifact-actions">
+                                <a className="text-action" href={api.artifactUrl(app.id, version.id)} download>ZIP 받기</a>
+                                <label className={`text-action artifact-upload ${action ? "is-disabled" : ""}`}>
+                                  {isUploading ? "올리는 중…" : "수정본 올리기"}
+                                  <input
+                                    className="sr-only"
+                                    type="file"
+                                    accept=".zip,application/zip"
+                                    disabled={Boolean(action)}
+                                    onChange={(event) => {
+                                      const input = event.currentTarget;
+                                      const archive = input.files?.[0];
+                                      if (archive) onUpload(version, archive);
+                                      input.value = "";
+                                    }}
+                                  />
+                                </label>
+                              </div>
+                            </td>
+                            <td>
                               {isCurrent ? <span className="current-label">운영 중</span> : version.status === "draft" ? (
-                                <button className="text-action" type="button" disabled={Boolean(action)} onClick={() => onPublish(version)}>{isBusy ? "배포 중…" : "배포"}</button>
+                                <button className="text-action" type="button" disabled={Boolean(action)} onClick={() => onPublish(version)}>{isPublishing ? "배포 중…" : "배포"}</button>
                               ) : (
-                                <button className="text-action" type="button" disabled={Boolean(action)} onClick={() => onRollback(version)}>{isBusy ? "복원 중…" : "롤백"}</button>
+                                <button className="text-action" type="button" disabled={Boolean(action)} onClick={() => onRollback(version)}>{isRollingBack ? "복원 중…" : "롤백"}</button>
                               )}
                             </td>
                           </tr>

@@ -143,6 +143,25 @@ export function App() {
     }
   }
 
+  async function uploadArtifact(baseVersion: AppVersion, archive: File) {
+    if (!selectedApp) return;
+    if (!archive.name.toLowerCase().endsWith(".zip")) {
+      setNotice({ tone: "error", message: "ZIP 파일만 업로드 가능합니다." });
+      return;
+    }
+    setAction({ type: "upload", id: baseVersion.id });
+    setNotice(null);
+    try {
+      const version = await api.uploadArtifact(selectedApp.id, baseVersion.id, archive);
+      await loadDetail(selectedApp);
+      setNotice({ tone: "success", message: `수정본을 새 초안 ${shortId(version.id)} 버전으로 업로드 완료` });
+    } catch (error) {
+      setNotice({ tone: "error", message: errorMessage(error) });
+    } finally {
+      setAction(null);
+    }
+  }
+
   async function inspectResource(resource: ContentResource) {
     if (!selectedApp) return;
     const requestId = ++resourceRequestId.current;
@@ -232,6 +251,7 @@ export function App() {
           onRetry={() => selectedApp && void loadDetail(selectedApp)}
           onPublish={(version) => void publish(version)}
           onRollback={(version) => void rollback(version)}
+          onUpload={(version, archive) => void uploadArtifact(version, archive)}
         />
         <ResourceLedger
           app={selectedApp}

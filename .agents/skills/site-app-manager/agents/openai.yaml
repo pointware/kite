@@ -1,4 +1,4 @@
 interface:
   display_name: "Site App Manager"
-  short_description: "사내 웹앱 로컬 실행·배포 및 런타임 데이터 관리"
-  default_prompt: "Use $site-app-manager to build and test an internal web app locally before upload, then deploy and manage its runtime data."
+  short_description: "사내 웹앱 로컬 실행·배포·런타임 데이터·LLM 연동"
+  default_prompt: "Use $site-app-manager to build and test an internal web app locally before upload, including fixture-backed LLM behavior when requested, then deploy and manage its runtime data."

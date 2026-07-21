@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { createAppSchema, uploadVersionSchema } from "@site-platform/contracts";
+import { appManifestSchema, createAppSchema, uploadVersionSchema, type AppManifestV1 } from "@site-platform/contracts";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { contentTypeFor, createArtifactZip, readArtifactZip, type ArtifactFile } from "../artifact-zip.js";
 import type { Config } from "../config.js";
 import { ApiProblem } from "../errors.js";
-import { PLATFORM_RUNTIME_PATH, PLATFORM_RUNTIME_VERSION } from "../platform-runtime.js";
+import { PLATFORM_RUNTIME_BY_VERSION } from "../platform-runtimes.js";
 import { parseCsv } from "../records.js";
 import type { PgRepository } from "../repository.js";
 import type { ObjectStorage } from "../storage.js";
@@ -29,33 +30,51 @@ export function registerAppRoutes(
 
   app.post("/v1/apps/:appId/versions", async (request, reply) => {
     const { appId } = idParams.parse(request.params);
-    const body = uploadVersionSchema.parse(request.body);
+    let manifest: AppManifestV1;
+    let files: ArtifactFile[];
+    if (Buffer.isBuffer(request.body)) {
+      const { baseVersionId } = z.object({ baseVersionId: z.string().uuid() }).parse(request.query);
+      const baseVersion = await repository.getVersion(appId, baseVersionId);
+      files = await readArtifactZip(request.body);
+      if (!files.some((file) => file.path === baseVersion.manifest.entrypoint)) {
+        throw new ApiProblem(422, "INVALID_ARTIFACT", `artifact root에 ${baseVersion.manifest.entrypoint} 파일이 필요함`);
+      }
+      manifest = appManifestSchema.parse({ ...baseVersion.manifest, files: files.map((file) => file.path) });
+    } else {
+      const body = uploadVersionSchema.parse(request.body);
+      manifest = body.manifest;
+      files = body.files.map((file) => ({
+        path: file.path,
+        bytes: Buffer.from(file.contentBase64, "base64"),
+        contentType: file.contentType
+      }));
+    }
     const target = await repository.getApp(appId);
-    if (body.manifest.slug !== target.slug) throw new ApiProblem(422, "MANIFEST_MISMATCH", "manifest slug가 앱 slug와 일치하지 않음");
-    const declared = new Set(body.manifest.files.map((path) => assertSafePath(path)));
-    const uploaded = new Set(body.files.map((file) => assertSafePath(file.path)));
-    if (declared.size !== uploaded.size || [...declared].some((path) => !uploaded.has(path)) || !declared.has(body.manifest.entrypoint)) {
+    if (manifest.slug !== target.slug) throw new ApiProblem(422, "MANIFEST_MISMATCH", "manifest slug가 앱 slug와 일치하지 않음");
+    const declared = new Set(manifest.files.map((path) => assertSafePath(path)));
+    const uploaded = new Set(files.map((file) => assertSafePath(file.path)));
+    if (declared.size !== uploaded.size || [...declared].some((path) => !uploaded.has(path)) || !declared.has(manifest.entrypoint)) {
       throw new ApiProblem(422, "ARTIFACT_MISMATCH", "manifest 파일 목록·entrypoint와 업로드 파일이 일치해야 함");
     }
-    if (body.manifest.capabilities.records.enabled || body.manifest.capabilities.resources.enabled || body.manifest.capabilities.files.enabled) {
-      const entrypoint = body.files.find((file) => file.path === body.manifest.entrypoint);
-      const html = entrypoint ? Buffer.from(entrypoint.contentBase64, "base64").toString("utf8") : "";
-      if (body.manifest.runtime?.sdkVersion !== PLATFORM_RUNTIME_VERSION || !html.includes(PLATFORM_RUNTIME_PATH)) {
-        throw new ApiProblem(422, "RUNTIME_SDK_REQUIRED", `runtime capability에는 ${PLATFORM_RUNTIME_PATH} embedding이 필요함`);
+    if (manifest.runtime || manifest.capabilities.records.enabled || manifest.capabilities.resources.enabled || manifest.capabilities.files.enabled) {
+      const entrypoint = files.find((file) => file.path === manifest.entrypoint);
+      const html = entrypoint?.bytes.toString("utf8") ?? "";
+      const runtime = manifest.runtime ? PLATFORM_RUNTIME_BY_VERSION.get(manifest.runtime.sdkVersion) : undefined;
+      if (!runtime || !html.includes(runtime.path)) {
+        throw new ApiProblem(422, "RUNTIME_SDK_REQUIRED", `runtime capability에는 manifest에 선언한 SDK embedding이 필요함`);
       }
     }
 
     const versionId = randomUUID();
     const keys: string[] = [];
     try {
-      for (const file of body.files) {
-        const bytes = Buffer.from(file.contentBase64, "base64");
-        if (bytes.byteLength > MAX_ARTIFACT_FILE_BYTES) throw new ApiProblem(413, "ARTIFACT_TOO_LARGE", "정적 파일은 각각 10MB 이하여야 함");
+      for (const file of files) {
+        if (file.bytes.byteLength > MAX_ARTIFACT_FILE_BYTES) throw new ApiProblem(413, "ARTIFACT_TOO_LARGE", "정적 파일은 각각 10MB 이하여야 함");
         const key = `apps/${appId}/versions/${versionId}/${assertSafePath(file.path)}`;
-        await storage.put(key, bytes, file.contentType);
+        await storage.put(key, file.bytes, file.contentType);
         keys.push(key);
       }
-      const version = await repository.createVersion(appId, versionId, body.manifest);
+      const version = await repository.createVersion(appId, versionId, manifest);
       return reply.status(201).send({ ...version, draftUrl: `${config.PUBLIC_BASE_URL}/drafts/${appId}/${versionId}/` });
     } catch (error) {
       await Promise.allSettled(keys.map((key) => storage.remove(key)));
@@ -64,6 +83,21 @@ export function registerAppRoutes(
     }
   });
   app.get("/v1/apps/:appId/versions", async (request) => repository.listVersions(idParams.parse(request.params).appId));
+  app.get("/v1/apps/:appId/versions/:versionId/artifact", async (request, reply) => {
+    const { appId, versionId } = versionParams.parse(request.params);
+    const version = await repository.getVersion(appId, versionId);
+    const files = await Promise.all(version.manifest.files.map(async (path: string) => ({
+      path: assertSafePath(path),
+      bytes: await storage.get(`apps/${appId}/versions/${versionId}/${assertSafePath(path)}`),
+      contentType: contentTypeFor(path)
+    })));
+    const archive = createArtifactZip(files);
+    return reply
+      .header("Content-Disposition", `attachment; filename="${version.manifest.slug}-${versionId}.zip"`)
+      .header("X-Content-Type-Options", "nosniff")
+      .type("application/zip")
+      .send(archive);
+  });
   app.post("/v1/apps/:appId/versions/:versionId/publish", async (request) => {
     const { appId, versionId } = versionParams.parse(request.params);
     const result = await repository.publishVersion(appId, versionId);

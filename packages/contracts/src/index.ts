@@ -19,7 +19,7 @@ export const capabilitySchema = z.object({
 });
 
 export const runtimeSchema = z.object({
-  sdkVersion: z.literal("1.0.0")
+  sdkVersion: z.enum(["1.0.0", "1.1.0"])
 });
 
 export const appManifestSchema = z.object({

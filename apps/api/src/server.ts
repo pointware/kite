@@ -3,11 +3,12 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { Config } from "./config.js";
 import { ApiProblem } from "./errors.js";
-import { PLATFORM_RUNTIME_PATH, PLATFORM_RUNTIME_SOURCE } from "./platform-runtime.js";
+import { PLATFORM_RUNTIMES } from "./platform-runtimes.js";
 import { PgRepository } from "./repository.js";
 import { registerAppRoutes } from "./routes/apps.js";
 import { registerDeploymentRoutes } from "./routes/deployments.js";
 import { registerFileRoutes } from "./routes/files.js";
+import { registerLlmRoutes } from "./routes/llm.js";
 import { registerRecordRoutes } from "./routes/records.js";
 import { registerResourceRoutes } from "./routes/resources.js";
 import type { ObjectStorage } from "./storage.js";
@@ -17,6 +18,7 @@ export async function buildServer(input: { config: Config; repository: PgReposit
   const app = Fastify({ logger: true, bodyLimit: 12 * 1024 * 1024 });
   await app.register(cors, { origin: false });
   app.addContentTypeParser("text/markdown", { parseAs: "buffer" }, (_request, body, done) => done(null, body));
+  app.addContentTypeParser("application/zip", { parseAs: "buffer" }, (_request, body, done) => done(null, body));
 
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof ApiProblem) return reply.status(error.statusCode).send({ code: error.code, message: error.message, details: error.details });
@@ -30,14 +32,17 @@ export async function buildServer(input: { config: Config; repository: PgReposit
     await Promise.all([repository.health(), storage.health()]);
     return reply.send({ status: "ok", checks: { postgres: "ok", minio: "ok" } });
   });
-  app.get(PLATFORM_RUNTIME_PATH, async (_request, reply) => reply
-    .header("Cache-Control", "public, max-age=31536000, immutable")
-    .type("text/javascript; charset=utf-8")
-    .send(PLATFORM_RUNTIME_SOURCE));
+  for (const runtime of PLATFORM_RUNTIMES) {
+    app.get(runtime.path, async (_request, reply) => reply
+      .header("Cache-Control", "public, max-age=31536000, immutable")
+      .type("text/javascript; charset=utf-8")
+      .send(runtime.source));
+  }
 
   registerAppRoutes(app, { config, repository, storage });
   registerDeploymentRoutes(app, { repository, storage });
   registerFileRoutes(app, { repository, storage });
+  registerLlmRoutes(app, { config, repository });
   registerResourceRoutes(app, { repository, storage });
   registerRecordRoutes(app, { repository });
 

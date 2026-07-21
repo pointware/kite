@@ -66,6 +66,7 @@
 | Feature | 설명 | 우선순위 | 현재 상태 | 완료 판단 |
 | --- | --- | --- | --- | --- |
 | 버전 대장 | 업로드 시각, 파일 수, 크기, manifest, 상태, 배포 이력 표시 | P0 | 일부 구현 | 버전별 배포 여부와 생성 정보를 추적 가능 |
+| Artifact ZIP 왕복 | version ZIP 다운로드와 로컬 수정본 재업로드로 새 draft 생성 | P0 | 구현 | 기존 version을 변경하지 않고 수정본 preview 가능 |
 | Artifact provenance·digest | source commit, 제작 도구, SHA-256 digest 등 출처와 무결성 정보 표시 | P0 | 미구현 | 업로드 이후 artifact 변경 여부 검증 가능 |
 | Publish 사전검사 | artifact, manifest, entrypoint, capability, 저장소 상태 검사 | P0 | 로컬 검증만 존재 | 실패 항목이 있으면 production 포인터 변경 불가 |
 | Publish 실행 | 대상 버전과 영향 범위를 확인한 뒤 production 전환 | P0 | 구현 | 확인 절차와 결과 감사 이벤트 기록 가능 |
@@ -174,4 +175,3 @@ Admin Settings
 - 자동 복구 또는 자동 rollback 정책
 
 자동 복구와 자동 rollback은 충분한 관측 데이터와 실패 분류가 확보된 이후 검토할 후속 기능임.
-

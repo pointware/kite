@@ -46,6 +46,6 @@ export type ResourceRevision = {
 };
 
 export type ActionState = {
-  type: "publish" | "rollback" | "restore";
+  type: "publish" | "rollback" | "restore" | "upload";
   id: string;
 } | null;

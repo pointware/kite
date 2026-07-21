@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import type { Config } from "./config.js";
 import { PgRepository } from "./repository.js";
 import { buildServer } from "./server.js";
@@ -155,10 +156,94 @@ describe("platform API", () => {
 
   it("serves the immutable platform runtime SDK", async () => {
     const server = await createServer();
-    const response = await server.inject({ method: "GET", url: "/__platform/sdk/1.0.0/platform-runtime.js" });
-    expect(response.statusCode).toBe(200);
-    expect(response.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
-    expect(response.body).toContain("global.Platform");
+    const versionOne = await server.inject({ method: "GET", url: "/__platform/sdk/1.0.0/platform-runtime.js" });
+    const versionOneOne = await server.inject({ method: "GET", url: "/__platform/sdk/1.1.0/platform-runtime.js" });
+    expect(versionOne.statusCode).toBe(200);
+    expect(versionOne.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
+    expect(versionOne.body).toContain('var VERSION = "1.0.0"');
+    expect(versionOne.body).not.toContain("llm: Object.freeze");
+    expect(versionOneOne.statusCode).toBe(200);
+    expect(versionOneOne.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
+    expect(versionOneOne.body).toContain('var VERSION = "1.1.0"');
+    expect(versionOneOne.body).toContain("llm: Object.freeze");
+  });
+
+  it("accepts an LLM artifact that embeds its manifest-declared SDK 1.1.0 path", async () => {
+    const appId = "11111111-1111-4111-8111-111111111111";
+    const createVersion = vi.fn(async (_appId: string, id: string, manifest: unknown) => ({
+      id,
+      appId,
+      manifest,
+      status: "draft"
+    }));
+    const put = vi.fn();
+    const server = await createServer({
+      getApp: vi.fn().mockResolvedValue({ id: appId, slug: "llm-app" }),
+      createVersion,
+      deleteVersion: vi.fn()
+    }, { put });
+    const html = '<script src="/__platform/sdk/1.1.0/platform-runtime.js" defer></script>';
+
+    const response = await server.inject({
+      method: "POST",
+      url: `/v1/apps/${appId}/versions`,
+      payload: {
+        manifest: {
+          contractVersion: "1",
+          name: "LLM App",
+          slug: "llm-app",
+          entrypoint: "index.html",
+          files: ["index.html"],
+          capabilities: {},
+          runtime: { sdkVersion: "1.1.0" }
+        },
+        files: [{
+          path: "index.html",
+          contentBase64: Buffer.from(html).toString("base64"),
+          contentType: "text/html"
+        }]
+      }
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(createVersion).toHaveBeenCalledOnce();
+    expect(put).toHaveBeenCalledOnce();
+  });
+
+  it("rejects an artifact whose embedded SDK path differs from its manifest version", async () => {
+    const appId = "11111111-1111-4111-8111-111111111111";
+    const put = vi.fn();
+    const createVersion = vi.fn();
+    const server = await createServer({
+      getApp: vi.fn().mockResolvedValue({ id: appId, slug: "llm-app" }),
+      createVersion
+    }, { put });
+
+    const response = await server.inject({
+      method: "POST",
+      url: `/v1/apps/${appId}/versions`,
+      payload: {
+        manifest: {
+          contractVersion: "1",
+          name: "LLM App",
+          slug: "llm-app",
+          entrypoint: "index.html",
+          files: ["index.html"],
+          capabilities: {},
+          runtime: { sdkVersion: "1.1.0" }
+        },
+        files: [{
+          path: "index.html",
+          contentBase64: Buffer.from('<script src="/__platform/sdk/1.0.0/platform-runtime.js"></script>').toString("base64"),
+          contentType: "text/html"
+        }]
+      }
+    });
+
+    expect(response.statusCode).toBe(422);
+    expect(response.json()).toMatchObject({ code: "RUNTIME_SDK_REQUIRED" });
+    expect(createVersion).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
   });
 
   it("provides deployment context without exposing management app discovery", async () => {
@@ -282,5 +367,115 @@ describe("platform API", () => {
     expect(response.headers["x-content-type-options"]).toBe("nosniff");
     expect(response.body).toBe("hello");
     expect(getRuntimeFile).toHaveBeenCalledWith(appId, fileId);
+  });
+
+  it("downloads an immutable app version as an editable ZIP artifact", async () => {
+    const appId = "11111111-1111-4111-8111-111111111111";
+    const versionId = "22222222-2222-4222-8222-222222222222";
+    const getVersion = vi.fn().mockResolvedValue({
+      id: versionId,
+      appId,
+      manifest: {
+        contractVersion: "1",
+        name: "Catalog",
+        slug: "catalog",
+        entrypoint: "index.html",
+        files: ["index.html", "assets/app.js"],
+        capabilities: { records: { enabled: false }, resources: { enabled: false }, files: { enabled: false } }
+      }
+    });
+    const get = vi.fn(async (key: string) => Buffer.from(key.endsWith("index.html") ? "<h1>Catalog</h1>" : "console.log('catalog')"));
+    const server = await createServer({ getVersion }, { get });
+
+    const response = await server.inject({ method: "GET", url: `/v1/apps/${appId}/versions/${versionId}/artifact` });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["content-type"]).toContain("application/zip");
+    expect(response.headers["content-disposition"]).toContain(`catalog-${versionId}.zip`);
+    const files = unzipSync(new Uint8Array(response.rawPayload));
+    expect(strFromU8(files["index.html"])).toBe("<h1>Catalog</h1>");
+    expect(strFromU8(files["assets/app.js"])).toBe("console.log('catalog')");
+  });
+
+  it("uploads a modified ZIP as a new draft based on an existing version manifest", async () => {
+    const appId = "11111111-1111-4111-8111-111111111111";
+    const baseVersionId = "22222222-2222-4222-8222-222222222222";
+    const manifest = {
+      contractVersion: "1",
+      name: "Catalog",
+      slug: "catalog",
+      entrypoint: "index.html",
+      files: ["index.html"],
+      capabilities: { records: { enabled: false }, resources: { enabled: false }, files: { enabled: false } }
+    };
+    const createVersion = vi.fn(async (_appId: string, id: string, nextManifest: unknown) => ({
+      id,
+      appId,
+      manifest: nextManifest,
+      status: "draft",
+      createdAt: "2026-07-13T00:00:00.000Z",
+      publishedAt: null
+    }));
+    const put = vi.fn();
+    const server = await createServer({
+      getApp: vi.fn().mockResolvedValue({ id: appId, slug: "catalog" }),
+      getVersion: vi.fn().mockResolvedValue({ id: baseVersionId, appId, manifest }),
+      createVersion,
+      deleteVersion: vi.fn()
+    }, { put });
+    const archive = zipSync({
+      "index.html": strToU8("<h1>Modified</h1>"),
+      "assets/styles.css": strToU8("h1 { color: red; }")
+    });
+
+    const response = await server.inject({
+      method: "POST",
+      url: `/v1/apps/${appId}/versions?baseVersionId=${baseVersionId}`,
+      headers: { "content-type": "application/zip" },
+      payload: Buffer.from(archive)
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toMatchObject({ appId, status: "draft", draftUrl: expect.stringContaining("/drafts/") });
+    expect(response.json().id).not.toBe(baseVersionId);
+    expect(createVersion).toHaveBeenCalledWith(
+      appId,
+      expect.not.stringMatching(baseVersionId),
+      expect.objectContaining({ files: ["assets/styles.css", "index.html"] })
+    );
+    expect(put).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects a ZIP without the manifest entrypoint before storing files", async () => {
+    const appId = "11111111-1111-4111-8111-111111111111";
+    const baseVersionId = "22222222-2222-4222-8222-222222222222";
+    const put = vi.fn();
+    const createVersion = vi.fn();
+    const server = await createServer({
+      getApp: vi.fn().mockResolvedValue({ id: appId, slug: "catalog" }),
+      getVersion: vi.fn().mockResolvedValue({
+        id: baseVersionId,
+        manifest: {
+          contractVersion: "1",
+          name: "Catalog",
+          slug: "catalog",
+          entrypoint: "index.html",
+          files: ["index.html"],
+          capabilities: { records: { enabled: false }, resources: { enabled: false }, files: { enabled: false } }
+        }
+      })
+    }, { put });
+
+    const response = await server.inject({
+      method: "POST",
+      url: `/v1/apps/${appId}/versions?baseVersionId=${baseVersionId}`,
+      headers: { "content-type": "application/zip" },
+      payload: Buffer.from(zipSync({ "assets/app.js": strToU8("console.log('missing index')") }))
+    });
+
+    expect(response.statusCode).toBe(422);
+    expect(response.json()).toMatchObject({ code: "INVALID_ARTIFACT" });
+    expect(put).not.toHaveBeenCalled();
+    expect(createVersion).not.toHaveBeenCalled();
   });
 });

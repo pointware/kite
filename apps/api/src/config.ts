@@ -10,7 +10,10 @@ const envSchema = z.object({
   MINIO_ACCESS_KEY: z.string().default("minioadmin"),
   MINIO_SECRET_KEY: z.string().default("minioadmin"),
   MINIO_BUCKET: z.string().default("site-platform"),
-  PUBLIC_BASE_URL: z.string().url().default("http://localhost:3000")
+  PUBLIC_BASE_URL: z.string().url().default("http://localhost:3000"),
+  LLM_GATEWAY_BASE_URL: z.string().url().optional(),
+  LLM_GATEWAY_API_TOKEN: z.string().min(1).optional(),
+  LLM_GATEWAY_ALLOWED_MODELS: z.string().optional()
 });
 
 export type Config = z.infer<typeof envSchema>;

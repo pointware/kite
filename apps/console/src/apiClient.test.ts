@@ -87,4 +87,18 @@ describe("platform API adapter", () => {
       expect.objectContaining({ method: "POST", headers: expect.objectContaining({ "If-Match": '"rev-2"' }) })
     );
   });
+
+  it("ZIP 수정본을 기준 버전과 함께 새 버전으로 업로드함", async () => {
+    const fetcher = vi.fn(async () => jsonResponse({ id: "version-3", status: "draft" }, 201));
+    const client = createApiClient("", fetcher);
+    const archive = new Blob(["zip"], { type: "application/zip" });
+
+    await client.uploadArtifact("app-1", "version-2", archive);
+
+    expect(fetcher).toHaveBeenCalledWith(
+      "/v1/apps/app-1/versions?baseVersionId=version-2",
+      expect.objectContaining({ method: "POST", body: archive, headers: expect.objectContaining({ "Content-Type": "application/zip" }) })
+    );
+    expect(client.artifactUrl("app-1", "version-2")).toBe("/v1/apps/app-1/versions/version-2/artifact");
+  });
 });

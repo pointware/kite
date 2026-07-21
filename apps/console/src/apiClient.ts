@@ -77,6 +77,13 @@ export function createApiClient(
       );
     },
 
+    uploadArtifact(appId: string, baseVersionId: string, archive: Blob): Promise<AppVersion> {
+      return requestJson(
+        `/v1/apps/${encodeURIComponent(appId)}/versions?baseVersionId=${encodeURIComponent(baseVersionId)}`,
+        { method: "POST", headers: { "Content-Type": "application/zip" }, body: archive }
+      );
+    },
+
     publishVersion(appId: string, versionId: string): Promise<AppVersion> {
       return requestJson(
         `/v1/apps/${encodeURIComponent(appId)}/versions/${encodeURIComponent(versionId)}/publish`,
@@ -142,6 +149,10 @@ export function createApiClient(
 
     draftUrl(appId: string, versionId: string): string {
       return `${baseUrl}/drafts/${encodeURIComponent(appId)}/${encodeURIComponent(versionId)}/`;
+    },
+
+    artifactUrl(appId: string, versionId: string): string {
+      return `${baseUrl}/v1/apps/${encodeURIComponent(appId)}/versions/${encodeURIComponent(versionId)}/artifact`;
     }
   };
 }
